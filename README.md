@@ -35,7 +35,7 @@ npm run dev                   # http://localhost:3000
 
 ```bash
 npm run db:export             # → backups/dbju-<дата>.sql (Docker має бути запущений)
-mysql -h HOST -P PORT -u USER -p DBNAME < backups/dbju-<дата>.sql
+npm run db:import -- "mysql://USER:PASSWORD@HOST:PORT/DBNAME"   # публічна адреса бази на сервері
 ADMIN_PASSWORD=... npm run db:seed   # новий пароль адміна; тестовий admin123 на сервері не діє
 ```
 

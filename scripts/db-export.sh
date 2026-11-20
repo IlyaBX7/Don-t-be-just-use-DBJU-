@@ -22,5 +22,5 @@ dump() { docker exec "$CONTAINER" mariadb-dump -uroot -p"$PASS" --single-transac
 } > "$OUT"
 
 echo "Готово: $OUT ($(du -h "$OUT" | cut -f1))"
-echo "Імпорт на сервер:  mysql -h HOST -P PORT -u USER -p DBNAME < $OUT"
+echo "Імпорт на сервер:  npm run db:import -- \"mysql://USER:PASSWORD@HOST:PORT/DBNAME\""
 echo "Потім задайте пароль адміна:  ADMIN_PASSWORD=... npm run db:seed"

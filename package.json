@@ -12,7 +12,8 @@
     "db:seed": "prisma db seed",
     "storage:migrate": "tsx --env-file-if-exists=.env scripts/migrate-uploads-to-s3.ts",
     "cron": "tsx --env-file-if-exists=.env scripts/cron.ts",
-    "db:export": "bash scripts/db-export.sh"
+    "db:export": "bash scripts/db-export.sh",
+    "db:import": "bash scripts/db-import.sh"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
