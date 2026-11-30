@@ -5,7 +5,7 @@ import { ACTIVE_RENTAL_STATUSES, productInclude, toApiProduct } from "../product
 import { BLOCKING_STATUSES, isPlusActive } from "../bookings";
 import { ORDER, SORTS, buildCatalogWhere, type Sort } from "../catalogSearch";
 import { addDays, daysInclusive, formatDay, isISODate, parseISODate, toISODate, todayISO } from "../dates";
-import { DELIVERY_OPTIONS, quote, type DeliveryMethod } from "../pricing";
+import { COURIER_CITY, POST_MIN_DAYS, quote } from "../pricing";
 import type { Product } from "../../types/product";
 
 // Інструменти ШІ-помічника: лише читання каталогу та розрахунки. Нічого не змінюють у базі.
@@ -75,7 +75,12 @@ export const TOOLS: Anthropic.Beta.BetaTool[] = [
         product_id: { type: "string" },
         start_date: { type: "string", description: "Дата отримання YYYY-MM-DD" },
         end_date: { type: "string", description: "Дата повернення YYYY-MM-DD (включно)" },
-        delivery: { type: "string", enum: ["PICKUP", "COURIER"], description: "PICKUP — самовивіз (0 ₴), COURIER — кур'єр" },
+        delivery: {
+          type: "string",
+          enum: ["COURIER", "POST"],
+          description: "COURIER — кур'єр DBJU по Києву (200 ₴); POST — «Безпечна угода» поштою по Україні (від 5 днів, пересилку орендар оплачує перевізнику)",
+        },
+        care: { type: "boolean", description: "Чи додати DBJU Care (захист від випадкових пошкоджень)" },
       },
       required: ["product_id", "start_date", "end_date"],
       additionalProperties: false,
@@ -207,14 +212,16 @@ async function getProduct(input: Record<string, unknown>): Promise<ToolOutput> {
 
 async function quoteRental(input: Record<string, unknown>, isPlus: boolean): Promise<ToolOutput> {
   const { product_id, start_date, end_date } = input;
-  const delivery = (input.delivery ?? "PICKUP") as DeliveryMethod;
   if (typeof product_id !== "string") return err("потрібен product_id");
   if (!isISODate(start_date) || !isISODate(end_date)) return err("дати мають бути у форматі YYYY-MM-DD");
-  if (!(delivery in DELIVERY_OPTIONS)) return err("delivery: PICKUP або COURIER");
+  if (input.delivery !== undefined && input.delivery !== "COURIER" && input.delivery !== "POST") return err("delivery: COURIER або POST");
 
   const row = await prisma.product.findUnique({ where: { id: product_id }, include: productInclude });
   if (!row || row.status === "HIDDEN") return err("річ не знайдено");
   const p = toApiProduct(row);
+  // За замовчуванням — кур'єр, якщо річ у Києві, інакше пошта
+  const delivery = input.delivery === "COURIER" || input.delivery === "POST" ? input.delivery : p.courierAvailable ? "COURIER" : "POST";
+  const care = input.care === true;
 
   const today = todayISO();
   const problems: string[] = [];
@@ -224,6 +231,9 @@ async function quoteRental(input: Record<string, unknown>, isPlus: boolean): Pro
   const days = end_date >= start_date ? daysInclusive(start_date, end_date) : 0;
   if (days > 30) problems.push("максимальний термін оренди — 30 днів");
   if (days && days < p.minRentDays) problems.push(`мінімальний термін оренди цієї речі — ${p.minRentDays} дн.`);
+  if (delivery === "COURIER" && !p.courierAvailable) problems.push(`кур'єр DBJU працює лише в м. ${COURIER_CITY} — цю річ можна орендувати поштою`);
+  if (delivery === "POST" && !p.shippable) problems.push("цю річ не відправляють поштою — лише кур'єром по Києву");
+  if (delivery === "POST" && days && days < POST_MIN_DAYS) problems.push(`мінімальний строк оренди поштою — ${POST_MIN_DAYS} днів`);
 
   const active = await prisma.booking.findFirst({
     where: { productId: p.id, status: { in: [...ACTIVE_RENTAL_STATUSES] } },
@@ -247,7 +257,7 @@ async function quoteRental(input: Record<string, unknown>, isPlus: boolean): Pro
     { pricePerDay: p.rentalPricePerDay, price3Days: p.pricingTiers.threeDays, priceWeek: p.pricingTiers.week },
     Math.max(days, 1),
     delivery,
-    isPlus
+    { care, itemValue: p.itemValue, isPlus }
   );
 
   return {
@@ -258,14 +268,15 @@ async function quoteRental(input: Record<string, unknown>, isPlus: boolean): Pro
       days,
       can_book: problems.length === 0,
       problems,
+      delivery,
       renter_pays: {
         rent: q.rentAmount,
-        service_fee_5_percent: q.serviceFee,
-        delivery: q.deliveryCost,
-        total: q.totalAmount,
-        dbju_plus_active: isPlus,
-        dbju_plus_saving: q.plusSaving,
+        courier_delivery_and_return: q.deliveryCost,
+        dbju_care: q.careFee,
+        total_on_site: q.totalAmount,
+        post_shipping: delivery === "POST" ? "оплачує орендар перевізнику за тарифом" : null,
       },
+      dbju_care_price_if_added: quote({ pricePerDay: 0 }, 1, delivery, { care: true, itemValue: p.itemValue }).careFee,
       deposit_blocked_and_returned: p.depositAmount,
       new_item_price_in_store: p.marketBuyPrice ?? null,
       saving_vs_buying: p.marketBuyPrice ? p.marketBuyPrice - q.totalAmount : null,

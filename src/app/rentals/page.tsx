@@ -15,11 +15,12 @@ import { useApp } from "../../components/AppProvider";
 import { LoginRequired, PageLoading, EmptyState, ErrorBox } from "../../components/LoginRequired";
 import { ProductThumb } from "../../components/ProductThumb";
 import { BookingStatusPill, DELIVERY_LABEL } from "../../components/BookingStatus";
+import { HandoverPanel } from "../../components/HandoverPanel";
 import { ReviewModal } from "../../components/Reviews";
 import { PhotoPicker, PhotoStrip } from "../../components/PhotoPicker";
 import { BookingChat } from "../../components/BookingChat";
 import { api, uploadImage } from "../../lib/api";
-import { daysInclusive, formatDateTime, formatDay, formatRange, todayISO } from "../../lib/dates";
+import { addDays, daysInclusive, formatDateTime, formatDay, formatRange, todayISO } from "../../lib/dates";
 import { pluralDays, rentCost } from "../../lib/pricing";
 import type { Booking } from "../../types/booking";
 
@@ -78,7 +79,7 @@ export default function RentalsPage() {
             Мої оренди
           </h1>
           <p style={{ color: "var(--text-secondary)", fontSize: "15px", marginTop: "4px" }}>
-            Керуйте замовленнями, забирайте речі та здавайте фотозвіти при поверненні
+            Стежте за доставкою, підписуйте акти DBJU Check і продовжуйте оренду
           </p>
         </div>
 
@@ -236,10 +237,12 @@ function RentalCard({
   const daysLeft = daysInclusive(today, b.endDate);
   const overdue = b.status === "PICKED_UP" && today > b.endDate;
   const canPickup = b.status === "PAID" && today >= b.startDate;
-  const placeText =
-    b.deliveryMethod === "COURIER"
-      ? `Кур'єр привезе за адресою: ${b.deliveryAddress}`
-      : `${DELIVERY_LABEL[b.deliveryMethod]}: ${b.deliveryAddress ?? b.product.location}`;
+  // Старі бронювання із самовивозом — колишній процес; нові — кур'єр DBJU або «Безпечна угода» поштою
+  const legacy = b.deliveryMethod === "PICKUP";
+  const post = b.deliveryMethod === "POST";
+  const outboundSent = b.acts.some((a) => a.kind === "OUTBOUND");
+  const placeText = `${DELIVERY_LABEL[b.deliveryMethod]}: ${b.deliveryAddress ?? b.product.location}`;
+  const careCover = b.dispute ? Math.min(b.dispute.claimAmount, b.careLimit) : 0;
 
   return (
     <div className="dbju-active-rental-card">
@@ -268,10 +271,10 @@ function RentalCard({
 
         <div style={{ marginLeft: "auto", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
           <BookingStatusPill status={b.status} />
-          {b.protection && (
+          {b.protection && b.careLimit > 0 && (
             <span className="dbju-diia-badge">
               <ShieldCheckIcon size={12} />
-              <span>Захист DBJU</span>
+              <span>DBJU Care</span>
             </span>
           )}
         </div>
@@ -282,7 +285,7 @@ function RentalCard({
         <Step state="completed" name="Оплачено" time={formatDateTime(b.paidAt)} />
         <Step
           state={b.pickedUpAt ? "completed" : "current"}
-          name="Отримано"
+          name={legacy ? "Отримано" : post ? "Отримано поштою" : "Кур'єр привіз · акт"}
           time={b.pickedUpAt ? formatDateTime(b.pickedUpAt) : `з ${formatDay(b.startDate)}`}
         />
         <Step
@@ -298,8 +301,8 @@ function RentalCard({
         />
         <Step
           state={b.returnedAt ? "completed" : "pending"}
-          name="Повернення + фотозвіт"
-          time={b.returnedAt ? formatDateTime(b.returnedAt) : `до ${formatDay(b.endDate)}, 20:00`}
+          name={legacy ? "Повернення + фотозвіт" : post ? "Відправлено назад" : "Кур'єр забрав · акт"}
+          time={b.returnedAt ? formatDateTime(b.returnedAt) : legacy ? `до ${formatDay(b.endDate)}, 20:00` : formatDay(post ? addDays(b.endDate, 1) : b.endDate)}
         />
         <Step
           state={b.status === "RETURNED" || b.status === "DISPUTED" ? "current" : "pending"}
@@ -308,8 +311,10 @@ function RentalCard({
         />
       </div>
 
-      {/* Code box */}
-      {(b.status === "PAID" || b.status === "PICKED_UP") && (
+      {!legacy && <HandoverPanel booking={b} viewer="renter" onUpdate={onUpdate} />}
+
+      {/* Code box (старі бронювання із самовивозом) */}
+      {legacy && (b.status === "PAID" || b.status === "PICKED_UP") && (
         <div className="dbju-postomat-qr-box">
           <div
             className="dbju-qr-pattern-wrap"
@@ -352,8 +357,9 @@ function RentalCard({
           <span style={{ whiteSpace: "pre-line" }}>{b.dispute.reason}</span>
           <PhotoStrip title="Фото пошкодження" photos={b.dispute.photos} />
           <span style={{ fontSize: "13px" }}>
-            Застава {b.depositAmount} ₴. Якщо погодитися, з неї утримають {Math.min(b.dispute.claimAmount, b.depositAmount)} ₴
-            {b.dispute.claimAmount > b.depositAmount ? ", решту покриє страховий фонд DBJU" : ""}, а оренда завершиться.
+            Застава {b.depositAmount} ₴. Якщо погодитися,{" "}
+            {careCover > 0 ? `${careCover} ₴ покриє DBJU Care, ` : ""}
+            із застави утримають {Math.min(b.dispute.claimAmount - careCover, b.depositAmount)} ₴, а оренда завершиться.
           </span>
           {b.dispute.status === "OPEN" ? (
             <>
@@ -385,7 +391,7 @@ function RentalCard({
         <div className="dbju-ai-notice">
           <SparkleIcon size={20} color="var(--brand-green)" style={{ flexShrink: 0 }} />
           <span>
-            Фотозвіт отримано. Щойно власник підтвердить стан речі, застава {b.depositAmount} ₴ автоматично
+            {legacy ? "Фотозвіт отримано." : "Річ повернулась до власника."} Щойно власник підтвердить стан речі, застава {b.depositAmount} ₴ автоматично
             розблокується на вашій картці.
           </span>
         </div>
@@ -396,7 +402,7 @@ function RentalCard({
       {/* Action Buttons */}
       {(b.status === "PAID" || b.status === "PICKED_UP") && (
         <div className="dbju-rental-actions">
-          {b.status === "PAID" && (
+          {legacy && b.status === "PAID" && (
             <button
               type="button"
               className="dbju-btn-photoreport"
@@ -415,7 +421,7 @@ function RentalCard({
             <span>Продовжити оренду</span>
           </button>
 
-          {b.status === "PICKED_UP" && (
+          {legacy && b.status === "PICKED_UP" && (
             <button type="button" className="dbju-btn-photoreport" onClick={onReturn} disabled={busy}>
               <CameraIcon size={18} />
               <span>Повернути + фотозвіт</span>
@@ -424,7 +430,7 @@ function RentalCard({
         </div>
       )}
 
-      {b.status === "PAID" && (
+      {b.status === "PAID" && !outboundSent && (
         <button
           type="button"
           className="dbju-btn-small danger"

@@ -3,7 +3,7 @@ import { prisma } from "../../../../../lib/prisma";
 import { requireAdmin } from "../../../../../lib/adminGuard";
 import { BLOCKING_STATUSES } from "../../../../../lib/bookings";
 
-// PATCH /api/admin/users/:id { action: "block" | "unblock", reason? }
+// PATCH /api/admin/users/:id { action: "block" | "unblock" | "make_courier" | "remove_courier", reason? }
 // Заблокований не може увійти (сесії закриваються), його оголошення зникають з каталогу.
 export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/users/[id]">) {
   const g = await requireAdmin();
@@ -22,6 +22,10 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/
       prisma.session.deleteMany({ where: { userId: id } }),
     ]);
     return NextResponse.json({ success: true, activeBookings: active });
+  }
+  if (action === "make_courier" || action === "remove_courier") {
+    await prisma.user.update({ where: { id }, data: { role: action === "make_courier" ? "COURIER" : "USER" } });
+    return NextResponse.json({ success: true });
   }
   if (action === "unblock") {
     await prisma.user.update({ where: { id }, data: { blockedAt: null, blockedReason: null } });

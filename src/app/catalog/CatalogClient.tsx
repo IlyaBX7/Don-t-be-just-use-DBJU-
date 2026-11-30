@@ -409,7 +409,7 @@ export default function CatalogClient({ initial }: { initial: CatalogFilters }) 
                   <>
                     <CatalogMap items={items} />
                     <p className="dbju-settings-hint" style={{ marginTop: "8px" }}>
-                      Місця на карті приблизні (до ~1 км) — точну адресу самовивозу орендар бачить після бронювання.
+                      Місця на карті приблизні (до ~1 км) — точну адресу бачить лише кур&apos;єр DBJU.
                     </p>
                   </>
                 )}

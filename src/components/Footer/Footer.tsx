@@ -52,8 +52,9 @@ export const Footer = () => {
             <li><Link href="/requests">Запити на речі</Link></li>
             <li><Link href="/profile/referrals">Запросіть друзів</Link></li>
             <li><Link href="/help#how-it-works">Як працює оренда</Link></li>
-            <li><Link href="/help#insurance">Програма захисту DBJU</Link></li>
-            <li><Link href="/help#ai-photo">Фотозвіт повернення</Link></li>
+            <li><Link href="/help#check">Огляд DBJU Check</Link></li>
+            <li><Link href="/help#insurance">DBJU Care</Link></li>
+            <li><Link href="/legal/safe-deal">«Безпечна угода» поштою</Link></li>
             <li><Link href="/help#rent-out">Як здати свою річ</Link></li>
           </ul>
         </div>
@@ -62,7 +63,7 @@ export const Footer = () => {
         <div className="dbju-footer-col">
           <h4 className="dbju-footer-title">Підтримка</h4>
           <ul className="dbju-footer-links">
-            <li><a href="mailto:support@dbju.ua">support@dbju.ua</a></li>
+            <li><a href="mailto:support@dbju.com.ua">support@dbju.com.ua</a></li>
             <li><Link href="/help#faq">Часті запитання (FAQ)</Link></li>
             <li><Link href="/legal/terms">Правила користування</Link></li>
             <li><Link href="/legal/privacy">Політика конфіденційності</Link></li>

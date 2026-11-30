@@ -8,13 +8,15 @@ import { api } from "../../../lib/api";
 import { MONTHS_NOM } from "../../../lib/dates";
 import {
   ACQUIRING_RATE,
-  DELIVERY_OPTIONS,
+  CARE_TIERS,
+  CLEANING_COST_PER_ORDER,
+  COURIER_COMMISSION_RATE,
+  COURIER_FEE,
+  COURIER_TRIP_COST,
   FIXED_COSTS_MONTHLY,
-  INSURANCE_FUND_RATE,
-  OWNER_COMMISSION_RATE,
-  SERVICE_FEE_RATE,
+  POST_COMMISSION_RATE,
+  POST_MIN_DAYS,
   SINGLE_TAX_RATE,
-  SUPPORT_COST_PER_ORDER,
   breakEvenOrders,
   quote,
   unitEconomics,
@@ -23,16 +25,18 @@ import {
 interface MonthTotals {
   month: string;
   orders: number;
+  ordersCourier: number;
+  ordersPost: number;
   gmv: number;
   paidByRenters: number;
-  serviceFees: number;
   ownerCommissions: number;
+  delivery: number;
+  care: number;
   revenue: number;
   ownerPayouts: number;
-  delivery: number;
   acquiring: number;
-  insurance: number;
-  support: number;
+  courier: number;
+  cleaning: number;
   tax: number;
   margin: number;
   bonuses: number;
@@ -98,8 +102,8 @@ export default function FinancePage() {
   return (
     <AdminShell title="Фінанси платформи">
       <p style={{ color: "var(--text-secondary)", fontSize: "15px", margin: "0 0 16px" }}>
-        Розрахунок за фінансовою моделлю DBJU: комісія {pct(SERVICE_FEE_RATE)} з орендаря + {pct(OWNER_COMMISSION_RATE)} з власника.
-        Враховуються лише завершені оренди.
+        Розрахунок за бізнес-планом DBJU: Київ — комісія {pct(COURIER_COMMISSION_RATE)} з власника + доставка {COURIER_FEE} ₴ + DBJU Care;
+        «Безпечна угода» поштою — комісія {pct(POST_COMMISSION_RATE)}. Враховуються лише завершені оренди.
       </p>
       <div className="dbju-finance-controls">
         <label className="dbju-filter-label">
@@ -208,15 +212,17 @@ function FinanceReport({ data }: { data: FinanceData }) {
               <tr><th>Стаття</th><th>Як рахується</th><th>За місяць</th><th>На 1 замовлення</th></tr>
             </thead>
             <tbody>
-              <tr><td>Сервісні збори орендарів</td><td>{pct(SERVICE_FEE_RATE)} від оренди</td><td>{uah(t.serviceFees)}</td><td>{per(t.serviceFees)}</td></tr>
-              <tr><td>Комісії з власників</td><td>{pct(OWNER_COMMISSION_RATE)} від оренди</td><td>{uah(t.ownerCommissions)}</td><td>{per(t.ownerCommissions)}</td></tr>
-              <tr className="strong"><td>Дохід платформи</td><td>збори + комісії</td><td>{uah(t.revenue)}</td><td>{per(t.revenue)}</td></tr>
+              <tr><td>Комісії з власників</td><td>{pct(COURIER_COMMISSION_RATE)} Київ ({num(t.ordersCourier)} замовл.) · {pct(POST_COMMISSION_RATE)} пошта ({num(t.ordersPost)})</td><td>{uah(t.ownerCommissions)}</td><td>{per(t.ownerCommissions)}</td></tr>
+              <tr><td>Доставка й повернення кур&apos;єром</td><td>{COURIER_FEE} ₴ за замовлення в Києві</td><td>{uah(t.delivery)}</td><td>{per(t.delivery)}</td></tr>
+              <tr><td>DBJU Care</td><td>{CARE_TIERS.map((c) => `${c.fee} ₴`).join(" / ")} за вартістю речі</td><td>{uah(t.care)}</td><td>{per(t.care)}</td></tr>
+              <tr className="strong"><td>Дохід платформи</td><td>комісії + доставка + Care</td><td>{uah(t.revenue)}</td><td>{per(t.revenue)}</td></tr>
               <tr><td>Еквайринг</td><td>{pct(ACQUIRING_RATE)} від сплаченого орендарем</td><td>−{uah(t.acquiring)}</td><td>{t.orders ? `−${per(t.acquiring)}` : "—"}</td></tr>
-              <tr><td>Страховий фонд</td><td>{pct(INSURANCE_FUND_RATE)} від оренди</td><td>−{uah(t.insurance)}</td><td>{t.orders ? `−${per(t.insurance)}` : "—"}</td></tr>
-              <tr><td>Підтримка клієнтів</td><td>{SUPPORT_COST_PER_ORDER} ₴ за замовлення</td><td>−{uah(t.support)}</td><td>{t.orders ? `−${per(t.support)}` : "—"}</td></tr>
+              <tr><td>Пальне й знос авто кур&apos;єра</td><td>{COURIER_TRIP_COST} ₴ за замовлення в Києві</td><td>−{uah(t.courier)}</td><td>{t.orders ? `−${per(t.courier)}` : "—"}</td></tr>
+              <tr><td>Чистка, чохли</td><td>{CLEANING_COST_PER_ORDER} ₴ за замовлення в Києві</td><td>−{uah(t.cleaning)}</td><td>{t.orders ? `−${per(t.cleaning)}` : "—"}</td></tr>
               <tr><td>Єдиний податок (ФОП 3 гр.)</td><td>{pct(SINGLE_TAX_RATE)} від доходу</td><td>−{uah(t.tax)}</td><td>{t.orders ? `−${per(t.tax)}` : "—"}</td></tr>
               <tr className="strong"><td>Маржинальний дохід</td><td></td><td>{uah(t.margin)}</td><td>{per(t.margin)}</td></tr>
               <tr><td>Бонуси реферальної програми</td><td>маркетинг, оплачено бонусами</td><td>−{uah(t.bonuses)}</td><td>{t.orders ? `−${per(t.bonuses)}` : "—"}</td></tr>
+              <tr><td>Компенсації за пошкодження (DBJU Care)</td><td>рішення у суперечках</td><td>−{uah(t.insurancePayouts)}</td><td></td></tr>
               <tr><td>Постійні витрати</td><td>за місяць</td><td>−{uah(t.fixedCosts)}</td><td></td></tr>
               <tr className="strong"><td>Прибуток</td><td></td><td>{uah(t.profit)}</td><td></td></tr>
             </tbody>
@@ -230,15 +236,15 @@ function FinanceReport({ data }: { data: FinanceData }) {
         <div className="dbju-table-wrap">
           <table className="dbju-finance-table">
             <tbody>
-              <tr className="strong"><td>Сплатили орендарі</td><td>{uah(t.paidByRenters)}</td></tr>
+              <tr className="strong"><td>Сплатили орендарі на сайті</td><td>{uah(t.paidByRenters)}</td></tr>
               <tr><td>· з них оренда (GMV)</td><td>{uah(t.gmv)}</td></tr>
-              <tr><td>· з них сервісні збори</td><td>{uah(t.serviceFees)}</td></tr>
-              <tr><td>· з них доставка кур&apos;єром (без комісії)</td><td>{uah(t.delivery)}</td></tr>
-              <tr className="strong"><td>Нараховано власникам (оренда − {pct(OWNER_COMMISSION_RATE)})</td><td>{uah(t.ownerPayouts)}</td></tr>
-              <tr className="strong"><td>Залишилось платформі (збори + комісії)</td><td>{uah(t.revenue)}</td></tr>
-              <tr><td>Виплачено зі страхового фонду цього місяця</td><td>{uah(t.insurancePayouts)}</td></tr>
-              <tr><td>Страховий фонд за весь час: відраховано {pct(INSURANCE_FUND_RATE)} / виплачено</td><td>{uah(data.insuranceFund.contributed)} / {uah(data.insuranceFund.paidOut)}</td></tr>
-              <tr className="strong"><td>Залишок страхового фонду</td><td>{uah(data.insuranceFund.balance)}</td></tr>
+              <tr><td>· з них доставка кур&apos;єром</td><td>{uah(t.delivery)}</td></tr>
+              <tr><td>· з них DBJU Care</td><td>{uah(t.care)}</td></tr>
+              <tr className="strong"><td>Нараховано власникам (70% / 85% від оренди)</td><td>{uah(t.ownerPayouts)}</td></tr>
+              <tr className="strong"><td>Залишилось платформі</td><td>{uah(t.revenue)}</td></tr>
+              <tr><td>Компенсації з резерву DBJU Care цього місяця</td><td>{uah(t.insurancePayouts)}</td></tr>
+              <tr><td>Резерв DBJU Care за весь час: продано / виплачено</td><td>{uah(data.insuranceFund.contributed)} / {uah(data.insuranceFund.paidOut)}</td></tr>
+              <tr className="strong"><td>Залишок резерву DBJU Care</td><td>{uah(data.insuranceFund.balance)}</td></tr>
             </tbody>
           </table>
         </div>
@@ -271,40 +277,50 @@ function FinanceReport({ data }: { data: FinanceData }) {
   );
 }
 
-// Калькулятор однієї угоди: таблиці 2.1 і 3.1 для будь-яких цифр
+// Калькулятор однієї угоди за тарифами бізнес-плану
 function DealCalculator() {
-  const [price, setPrice] = useState("300");
+  const [price, setPrice] = useState("200");
   const [days, setDays] = useState("3");
-  const [courier, setCourier] = useState(false);
-  const [plus, setPlus] = useState(false);
+  const [method, setMethod] = useState<"COURIER" | "POST">("COURIER");
+  const [care, setCare] = useState(true);
+  const [value, setValue] = useState("2000");
 
   const r = useMemo(() => {
     const pd = Math.max(0, Math.round(Number(price) || 0));
-    const d = Math.min(30, Math.max(1, Math.round(Number(days) || 1)));
-    const q = quote({ pricePerDay: pd }, d, courier ? "COURIER" : "PICKUP", plus);
-    const u = unitEconomics(q.rentAmount, q.platformRevenue, q.totalAmount);
-    return { q, u, be: breakEvenOrders(FIXED_COSTS_MONTHLY, u.margin) };
-  }, [price, days, courier, plus]);
+    const minDays = method === "POST" ? POST_MIN_DAYS : 1;
+    const d = Math.min(30, Math.max(minDays, Math.round(Number(days) || 1)));
+    const q = quote({ pricePerDay: pd }, d, method, { care, itemValue: Math.max(0, Number(value) || 0) });
+    const u = unitEconomics(q.platformRevenue, q.totalAmount, method);
+    return { q, u, d, be: breakEvenOrders(FIXED_COSTS_MONTHLY, u.margin) };
+  }, [price, days, method, care, value]);
 
   return (
     <section className="dbju-help-section dbju-finance-section" style={{ marginTop: "16px" }}>
       <h2>Калькулятор угоди</h2>
-      <p className="dbju-settings-hint">За замовчуванням — середнє замовлення з моделі: 300 ₴/добу × 3 доби.</p>
+      <p className="dbju-settings-hint">За замовчуванням — середній чек з бізнес-плану: 600 ₴ оренди, кур&apos;єр по Києву, DBJU Care.</p>
       <div className="dbju-finance-controls">
         <label className="dbju-filter-label">Ціна за добу, ₴<input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} className="dbju-form-input" /></label>
         <label className="dbju-filter-label">Діб<input type="number" min={1} max={30} value={days} onChange={(e) => setDays(e.target.value)} className="dbju-form-input" /></label>
-        <label className="dbju-filter-check"><input type="checkbox" checked={courier} onChange={(e) => setCourier(e.target.checked)} /> Кур&apos;єр ({DELIVERY_OPTIONS.COURIER.cost} ₴)</label>
-        <label className="dbju-filter-check"><input type="checkbox" checked={plus} onChange={(e) => setPlus(e.target.checked)} /> Орендар з DBJU+</label>
+        <label className="dbju-filter-label">
+          Доставка
+          <select value={method} onChange={(e) => setMethod(e.target.value as "COURIER" | "POST")} className="dbju-form-input">
+            <option value="COURIER">Київ, кур&apos;єр ({COURIER_FEE} ₴)</option>
+            <option value="POST">Україна, «Безпечна угода»</option>
+          </select>
+        </label>
+        <label className="dbju-filter-label">Вартість речі, ₴<input type="number" min={0} value={value} onChange={(e) => setValue(e.target.value)} className="dbju-form-input" /></label>
+        <label className="dbju-filter-check"><input type="checkbox" checked={care} onChange={(e) => setCare(e.target.checked)} /> DBJU Care</label>
       </div>
       <div className="dbju-calc-grid">
         <table className="dbju-finance-table">
-          <caption>Хто скільки сплачує і отримує</caption>
+          <caption>Хто скільки сплачує і отримує ({r.d} діб)</caption>
           <tbody>
             <tr><td>Оренда (GMV)</td><td>{uah(r.q.rentAmount)}</td></tr>
-            <tr><td>Сервісний збір орендаря ({plus ? "DBJU+: 0%" : pct(SERVICE_FEE_RATE)})</td><td>+{uah(r.q.serviceFee)}</td></tr>
-            {courier && <tr><td>Кур&apos;єр</td><td>+{uah(r.q.deliveryCost)}</td></tr>}
-            <tr className="strong"><td>Сплачує орендар</td><td>{uah(r.q.totalAmount)}</td></tr>
-            <tr><td>Комісія з власника ({pct(OWNER_COMMISSION_RATE)})</td><td>−{uah(r.q.ownerCommission)}</td></tr>
+            {method === "COURIER" && <tr><td>Доставка й повернення кур&apos;єром</td><td>+{uah(r.q.deliveryCost)}</td></tr>}
+            {care && <tr><td>DBJU Care</td><td>+{uah(r.q.careFee)}</td></tr>}
+            <tr className="strong"><td>Сплачує орендар на сайті</td><td>{uah(r.q.totalAmount)}</td></tr>
+            {method === "POST" && <tr><td>Пересилка (оплачує орендар перевізнику)</td><td>за тарифом</td></tr>}
+            <tr><td>Комісія DBJU з власника ({pct(method === "POST" ? POST_COMMISSION_RATE : COURIER_COMMISSION_RATE)})</td><td>−{uah(r.q.ownerCommission)}</td></tr>
             <tr className="strong"><td>Отримує власник</td><td>{uah(r.q.ownerPayout)}</td></tr>
             <tr className="strong"><td>Дохід DBJU</td><td>{uah(r.q.platformRevenue)}</td></tr>
           </tbody>
@@ -314,8 +330,8 @@ function DealCalculator() {
           <tbody>
             <tr><td>Дохід платформи</td><td>{uah(r.u.revenue)}</td></tr>
             <tr><td>Еквайринг ({pct(ACQUIRING_RATE)} від {uah(r.q.totalAmount)})</td><td>−{uah(r.u.acquiring)}</td></tr>
-            <tr><td>Страховий фонд ({pct(INSURANCE_FUND_RATE)})</td><td>−{uah(r.u.insurance)}</td></tr>
-            <tr><td>Підтримка клієнтів</td><td>−{uah(r.u.support)}</td></tr>
+            {method === "COURIER" && <tr><td>Пальне й знос авто кур&apos;єра</td><td>−{uah(r.u.courier)}</td></tr>}
+            {method === "COURIER" && <tr><td>Чистка, чохли</td><td>−{uah(r.u.cleaning)}</td></tr>}
             <tr><td>Єдиний податок ({pct(SINGLE_TAX_RATE)})</td><td>−{uah(r.u.tax)}</td></tr>
             <tr className="strong"><td>Маржинальний дохід</td><td>{uah(r.u.margin)}</td></tr>
             <tr><td>Беззбитковість при {uah(FIXED_COSTS_MONTHLY)}/міс</td><td>{r.be !== null ? `${num(r.be)} замовл.` : "недосяжна"}</td></tr>

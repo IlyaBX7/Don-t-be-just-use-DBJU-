@@ -36,7 +36,7 @@ export default function AdminUsers() {
     return () => clearTimeout(t);
   }, [user, load]);
 
-  const act = async (u: AdminUser, action: "block" | "unblock") => {
+  const act = async (u: AdminUser, action: "block" | "unblock" | "make_courier" | "remove_courier") => {
     let reason = "";
     if (action === "block") {
       const r = window.prompt(`Заблокувати ${u.name}? Причина (бачить лише адмін):`, "");
@@ -68,7 +68,7 @@ export default function AdminUsers() {
                 <td>
                   <Link href={`/users/${u.id}`} style={{ fontWeight: 800, color: "var(--text-primary)" }}>{u.name}</Link>
                   <div className="dbju-settings-hint" style={{ margin: 0 }}>
-                    {u.role === "ADMIN" ? "адмін · " : ""}{u.isVerified ? "ДІЯ ✓ · " : ""}з {new Date(u.createdAt).toLocaleDateString("uk-UA", { timeZone: "Europe/Kyiv" })}
+                    {u.role === "ADMIN" ? "адмін · " : u.role === "COURIER" ? "кур'єр DBJU · " : ""}{u.isVerified ? "ДІЯ ✓ · " : ""}з {new Date(u.createdAt).toLocaleDateString("uk-UA", { timeZone: "Europe/Kyiv" })}
                   </div>
                 </td>
                 <td>{u.email}<div className="dbju-settings-hint" style={{ margin: 0 }}>{u.phone ?? "—"}</div></td>
@@ -82,6 +82,11 @@ export default function AdminUsers() {
                   ) : (
                     <button type="button" className="dbju-btn-small danger" onClick={() => act(u, "block")}>Заблокувати</button>
                   ))}
+                  {u.role !== "ADMIN" && !u.blockedAt && (
+                    <button type="button" className="dbju-btn-small" style={{ marginLeft: "6px" }} onClick={() => act(u, u.role === "COURIER" ? "remove_courier" : "make_courier")}>
+                      {u.role === "COURIER" ? "Зняти роль кур'єра" : "Зробити кур'єром"}
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

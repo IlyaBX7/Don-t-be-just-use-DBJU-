@@ -16,5 +16,6 @@ export const BookingStatusPill = ({ status }: { status: BookingStatus }) => (
 
 export const DELIVERY_LABEL = {
   PICKUP: "Самовивіз",
-  COURIER: "Кур'єр",
+  COURIER: "Кур'єр DBJU",
+  POST: "«Безпечна угода» поштою",
 } as const;

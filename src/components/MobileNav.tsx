@@ -11,7 +11,7 @@ const ITEMS = [
   { href: "/rentals", icon: "📦", label: "Оренди", match: (p: string) => p.startsWith("/rentals") },
   { href: "/rent-out", icon: "➕", label: "Здати", match: (p: string) => p.startsWith("/rent-out") },
   { href: "/requests", icon: "🙋", label: "Запити", match: (p: string) => p.startsWith("/requests") },
-  { href: "/profile", icon: "👤", label: "Профіль", match: (p: string) => p.startsWith("/profile") || p.startsWith("/admin") },
+  { href: "/profile", icon: "👤", label: "Профіль", match: (p: string) => p.startsWith("/profile") || p.startsWith("/admin") || p.startsWith("/courier") },
 ];
 
 export const MobileNav = () => {

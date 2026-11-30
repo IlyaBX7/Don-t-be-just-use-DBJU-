@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { isCategoryKey } from "./products";
 import { isUploadUrl } from "./uploads";
 import { REGIONS, isInUkraine } from "./ukraine";
+import { isCourierCity } from "./pricing";
 
 const MAX_IMAGES = 4;
 
@@ -59,7 +60,7 @@ export function parseProductInput(body: Record<string, unknown>, partial: boolea
     // Текст для показу: «Київ, вул. Хорива, 5» або «Лішня, Львівська область»
     data.location = (street ? `${city}, ${street}` : region && region !== city ? `${city}, ${region}` : city).slice(0, 150);
   } else {
-    const location = text("location", 150, "адреса самовивозу");
+    const location = text("location", 150, "адреса");
     if (location !== undefined) data.location = location;
   }
 
@@ -99,6 +100,17 @@ export function parseProductInput(body: Record<string, unknown>, partial: boolea
     if (!n) errors.push(label);
     else data[k] = n;
   };
+  if (need("itemValue")) {
+    const n = positiveInt(body.itemValue);
+    if (!n || n > 10_000_000) errors.push("оцінна вартість речі");
+    else data.itemValue = n;
+  }
+  if (has("shippable")) data.shippable = body.shippable === true;
+  // Поза Києвом кур'єрів DBJU немає — річ можна передати лише поштою («Безпечна угода»)
+  if (has("city") && has("shippable") && body.shippable !== true && !isCourierCity(String(body.city ?? "").trim())) {
+    errors.push("поза Києвом річ передається лише поштою — увімкніть «Можна відправити поштою»");
+  }
+
   optionalInt("price3Days", "ціна за 3 доби");
   optionalInt("priceWeek", "ціна за тиждень");
   optionalInt("marketBuyPrice", "ціна нового");

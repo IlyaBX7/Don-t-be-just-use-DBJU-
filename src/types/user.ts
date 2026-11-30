@@ -4,7 +4,7 @@ export interface CurrentUser {
   firstName: string;
   lastName: string;
   email: string;
-  role: "USER" | "ADMIN";
+  role: "USER" | "ADMIN" | "COURIER";
   rating: number;
   reviewsCount: number;
   isVerified: boolean;
@@ -15,6 +15,7 @@ export interface CurrentUser {
   verifiedAt: string | null;
   verifiedVia: string | null;
   plusUntil: string | null;
+  safetySignedAt: string | null; // анкету безпеки заповнено й Правила «Безпечної угоди» підписано
   createdAt: string;
 }
 

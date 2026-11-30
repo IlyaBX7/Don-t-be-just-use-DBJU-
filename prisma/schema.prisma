@@ -10,6 +10,7 @@ datasource db {
 enum Role {
   USER
   ADMIN
+  COURIER // кур'єр DBJU: забирає й доставляє речі, складає акти DBJU Check
 }
 
 // Таблиця Користувачів
@@ -57,6 +58,11 @@ model User {
   verifications   VerificationRequest[]
 
   plusUntil DateTime? // підписка DBJU+ активна до цієї дати
+
+  // «Безпечна угода» (оренда поштою): анкета безпеки і Правила, підписані Дія.Підписом
+  safetyProfile  Json?
+  safetySignedAt DateTime?
+  actsCreated    CheckAct[] @relation("ActAuthor")
 
   lastLoginAt DateTime?
   createdAt   DateTime  @default(now())
@@ -111,10 +117,12 @@ model Product {
   price3Days        Int? // ціна за 3 доби (якщо є знижка)
   priceWeek         Int? // ціна за тиждень
   depositAmount     Int
-  minRentDays       Int  @default(1)
+  minRentDays       Int     @default(1)
   marketBuyPrice    Int? // ціна нового в магазині
   purchasePrice     Int? // ціна викупу у власника
-  buybackPercent    Int  @default(30)
+  buybackPercent    Int     @default(30)
+  itemValue         Int? // оцінна вартість речі (для DBJU Care і оголошеної цінності посилки)
+  shippable         Boolean @default(true) // компактна річ — можна передати поштою («Безпечна угода»)
 
   location String  @db.VarChar(150)
   city     String? @db.VarChar(80) // місто (з довідника або введене вручну)
@@ -145,8 +153,9 @@ model Product {
 }
 
 enum DeliveryMethod {
-  PICKUP
-  COURIER
+  PICKUP // самовивіз — лише для старих бронювань
+  COURIER // кур'єр DBJU (Київ) з оглядом DBJU Check
+  POST // «Безпечна угода» поштою (уся Україна)
 }
 
 // Етапи оренди: оплачено → отримано → повернуто (фотозвіт) → завершено власником
@@ -165,14 +174,15 @@ model Booking {
   code String @unique @db.VarChar(32) // код замовлення
 
   productId String
-  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
   renterId  String
-  renter    User      @relation("RenterBookings", fields: [renterId], references: [id], onDelete: Cascade)
+  renter    User       @relation("RenterBookings", fields: [renterId], references: [id], onDelete: Cascade)
   ownerId   String
-  owner     User      @relation("OwnerBookings", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner     User       @relation("OwnerBookings", fields: [ownerId], references: [id], onDelete: Cascade)
   reviews   Review[]
   messages  Message[]
   dispute   Dispute?
+  acts      CheckAct[]
 
   startDate DateTime @db.Date
   endDate   DateTime @db.Date // включно
@@ -182,8 +192,9 @@ model Booking {
   deliveryAddress String?        @db.VarChar(255)
   rentAmount      Int
   deliveryCost    Int
-  protection      Boolean        @default(true)
-  protectionCost  Int
+  protection      Boolean        @default(false) // обрано DBJU Care
+  protectionCost  Int // ціна DBJU Care
+  careLimit       Int            @default(0) // до якої суми DBJU Care покриває пошкодження
   serviceFee      Int
   ownerCommission Int            @default(0) // комісія з власника (15% від оренди)
   ownerPayout     Int            @default(0) // отримує власник = оренда − комісія
@@ -438,4 +449,34 @@ model VerificationRequest {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+enum ActKind {
+  OUTBOUND // передача: від власника до орендаря
+  RETURN // повернення: від орендаря до власника
+}
+
+// Електронний акт DBJU Check: огляд і фото стану речі при кожній передачі, з підписами сторін.
+// Кур'єр (Київ) складає акт на місці; у «Безпечній угоді» акт складає відправник (відео пакування + ТТН).
+model CheckAct {
+  id          String  @id @default(uuid())
+  bookingId   String
+  booking     Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  kind        ActKind
+  createdById String
+  createdBy   User    @relation("ActAuthor", fields: [createdById], references: [id], onDelete: Cascade)
+
+  photos         Json // фото з усіх боків
+  video          String? @db.VarChar(255) // відео огляду / пакування
+  checklist      Json // { complete, works, clean }
+  notes          String? @db.VarChar(1000)
+  damageFound    Boolean @default(false)
+  trackingNumber String? @db.VarChar(40) // ТТН (пошта)
+  receiverVideo  String? @db.VarChar(255) // відео розпакування (пошта)
+
+  senderSignedAt   DateTime? // підпис того, хто передає річ
+  receiverSignedAt DateTime? // підпис того, хто отримує
+  createdAt        DateTime  @default(now())
+
+  @@unique([bookingId, kind])
 }

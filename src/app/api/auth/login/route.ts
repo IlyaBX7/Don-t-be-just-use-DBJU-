@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     }
     if (user.blockedAt) {
       return NextResponse.json(
-        { error: "Акаунт заблоковано адміністратором. Зверніться в підтримку: support@dbju.ua" },
+        { error: "Акаунт заблоковано адміністратором. Зверніться в підтримку: support@dbju.com.ua" },
         { status: 403 }
       );
     }

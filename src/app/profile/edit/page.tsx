@@ -9,7 +9,7 @@ import { Avatar } from "../../../components/Avatar";
 import { useApp } from "../../../components/AppProvider";
 import { LoginRequired, PageLoading, ErrorBox } from "../../../components/LoginRequired";
 import { api, uploadImage } from "../../../lib/api";
-import { PLUS_PRICE } from "../../../lib/pricing";
+import { PLUS_ENABLED, PLUS_PRICE } from "../../../lib/pricing";
 import { formatDateTime } from "../../../lib/dates";
 import { DEMO_BANKS } from "../../../lib/verification";
 import type { CurrentUser } from "../../../types/user";
@@ -18,7 +18,7 @@ const SECTIONS = [
   { id: "personal", title: "Особисті дані" },
   { id: "diia", title: "Дія" },
   { id: "password", title: "Пароль" },
-  { id: "plus", title: "DBJU+" },
+  ...(PLUS_ENABLED ? [{ id: "plus", title: "DBJU+" }] : []),
   { id: "cards", title: "Картки" },
   { id: "sessions", title: "Пристрої" },
   { id: "delete", title: "Видалення" },
@@ -56,7 +56,7 @@ export default function EditProfilePage() {
               <PersonalSection user={user} />
               <DiiaSection user={user} />
               <PasswordSection />
-              <PlusSection user={user} />
+              {PLUS_ENABLED && <PlusSection user={user} />}
               <CardsSection />
               <SessionsSection />
               <DeleteSection />
@@ -497,7 +497,7 @@ function PlusSection({ user }: { user: CurrentUser }) {
           <span className="dbju-plus-price">{PLUS_PRICE} ₴ / міс</span>
         </div>
         <p className="dbju-subscription-benefits">
-          Оренди без сервісного збору 5% · пріоритетна підтримка
+          Безкоштовна доставка кур&apos;єром · −15% на оренду
           <br />
           {isPlus && user.plusUntil
             ? `Активна до ${new Date(user.plusUntil).toLocaleDateString("uk-UA", { timeZone: "Europe/Kyiv" })}`

@@ -3771,3 +3771,71 @@ a.dbju-kpi:hover { border-color: var(--brand-green); }
   .dbju-chat-fab { bottom: 76px !important; }
   .dbju-footer { padding-bottom: 90px; }
 }
+
+/* ===== Передача речі: кур'єр DBJU (акти DBJU Check) і «Безпечна угода» поштою ===== */
+.dbju-page-title { font-size: 30px; font-weight: 900; margin: 0 0 12px; }
+.dbju-settings-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+}
+.dbju-safety-h { font-size: 15px; font-weight: 900; margin: 6px 0 -4px; }
+.dbju-rules-list { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+
+.dbju-protection-card { gap: 12px; border: 2px solid transparent; transition: border-color 0.15s; }
+.dbju-protection-card.active { border-color: var(--brand-green); }
+
+.dbju-delivery-facts { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); line-height: 1.4; }
+
+.dbju-handover {
+  border: 1px solid var(--border-subtle);
+  background: var(--brand-green-light);
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dbju-handover-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 14px; }
+.dbju-handover-head span { color: var(--text-secondary); font-size: 13px; }
+.dbju-handover-text { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-primary); }
+
+.dbju-act { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 10px 12px; }
+.dbju-act > summary { cursor: pointer; font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dbju-act-body { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; font-size: 13px; }
+.dbju-act-meta { color: var(--text-muted); font-size: 12px; }
+.dbju-act-damage { background: #FEE2E2; color: #B91C1C; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; }
+.dbju-act-checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.dbju-act-checks span, .dbju-act-checks label {
+  font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+  background: #F1F5F9; color: var(--text-muted); display: inline-flex; align-items: center; gap: 6px;
+}
+.dbju-act-checks span.ok { background: var(--pastel-sage); color: var(--brand-green); }
+.dbju-act-checks.editable label { cursor: pointer; background: var(--pastel-sage); color: var(--brand-green); }
+
+.dbju-video-preview { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.dbju-video-preview video { width: 100%; max-width: 360px; max-height: 240px; border-radius: 12px; background: #000; }
+
+.dbju-ship-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; color: var(--text-secondary); }
+
+/* Кабінет кур'єра */
+.dbju-courier-task {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-left: 5px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dbju-courier-task.todo { border-left-color: var(--brand-green); }
+.dbju-courier-task.go { border-left-color: var(--brand-lime-hover); }
+.dbju-courier-route { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+.dbju-courier-party { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.dbju-courier-party a { color: var(--brand-green); text-decoration: underline; word-break: break-word; }
+@media (max-width: 640px) {
+  .dbju-courier-route { grid-template-columns: 1fr; }
+  .dbju-courier-route > span { display: none; }
+}

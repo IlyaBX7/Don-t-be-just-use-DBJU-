@@ -10,8 +10,6 @@ import { api } from "../../../lib/api";
 import { formatDateTime, formatRange } from "../../../lib/dates";
 import type { Booking } from "../../../types/booking";
 
-const INSURANCE_LIMIT = 20000;
-
 export default function AdminDisputes() {
   const { user } = useApp();
   const [status, setStatus] = useState("CONTESTED");
@@ -57,8 +55,9 @@ function DisputeCard({ b, onDone }: { b: Booking; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sum = Math.max(0, Math.round(Number(amount) || 0));
-  const fromDeposit = Math.min(sum, b.depositAmount);
-  const fromFund = Math.min(Math.max(0, sum - b.depositAmount), INSURANCE_LIMIT);
+  // Спершу покриває DBJU Care (якщо обрано), решту — застава
+  const fromFund = Math.min(sum, b.careLimit);
+  const fromDeposit = Math.min(sum - fromFund, b.depositAmount);
 
   const resolve = async () => {
     if (!window.confirm(`Ухвалити рішення: компенсація ${sum} ₴?`)) return;
@@ -104,7 +103,7 @@ function DisputeCard({ b, onDone }: { b: Booking; onDone: () => void }) {
       {d.status === "RESOLVED" ? (
         <div className="dbju-dispute-box resolved">
           <strong>Рішення: {d.awardedFromDeposit + d.awardedFromFund} ₴</strong>
-          <span>Із застави {d.awardedFromDeposit} ₴, страховий фонд {d.awardedFromFund} ₴. {d.resolution}</span>
+          <span>Із застави {d.awardedFromDeposit} ₴, DBJU Care {d.awardedFromFund} ₴. {d.resolution}</span>
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -114,7 +113,7 @@ function DisputeCard({ b, onDone }: { b: Booking; onDone: () => void }) {
               <input type="number" min={0} max={d.claimAmount} value={amount} onChange={(e) => setAmount(e.target.value)} className="dbju-form-input" style={{ maxWidth: "160px" }} />
             </label>
             <span className="dbju-settings-hint" style={{ margin: 0 }}>
-              із застави {fromDeposit} ₴ · страховий фонд {fromFund} ₴ · орендарю повернеться {b.depositAmount - fromDeposit} ₴
+              із застави {fromDeposit} ₴ · DBJU Care {fromFund} ₴ · орендарю повернеться {b.depositAmount - fromDeposit} ₴
             </span>
           </div>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Пояснення рішення (бачать обидві сторони)" className="dbju-form-input" style={{ resize: "vertical", fontFamily: "inherit" }} />

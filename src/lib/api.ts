@@ -32,3 +32,11 @@ export async function uploadImage(file: File, kind: "product" | "avatar" | "repo
   const { url } = await api<{ url: string }>(`/api/uploads?kind=${kind}`, { method: "POST", body: form });
   return url;
 }
+
+// Відео (пакування, розпакування, огляд DBJU Check): MP4, MOV або WebM до 40 МБ
+export async function uploadVideo(file: File): Promise<string> {
+  const form = new FormData();
+  form.append("file", file);
+  const { url } = await api<{ url: string }>("/api/uploads?kind=video", { method: "POST", body: form });
+  return url;
+}

@@ -9,7 +9,7 @@ import { LoginRequired, PageLoading, ErrorBox } from "../../components/LoginRequ
 import { api, uploadImage } from "../../lib/api";
 import type { Product } from "../../types/product";
 import { CATEGORY_LIST } from "../../lib/categories";
-import { OWNER_COMMISSION_RATE, SERVICE_FEE_RATE, splitRent } from "../../lib/pricing";
+import { COURIER_CITY, COURIER_COMMISSION_RATE, POST_COMMISSION_RATE, POST_MIN_DAYS, careFee, isCourierCity, splitRent } from "../../lib/pricing";
 import { LocationPicker, type PickedLocation } from "../../components/LocationPicker";
 import { findCity } from "../../lib/ukraine";
 
@@ -31,6 +31,8 @@ export default function RentOutClient({ editId, initialCategory = "repair" }: { 
   const [priceWeek, setPriceWeek] = useState("");
   const [marketBuyPrice, setMarketBuyPrice] = useState("");
   const [depositAmount, setDepositAmount] = useState(1000);
+  const [itemValue, setItemValue] = useState(3000);
+  const [shippable, setShippable] = useState(true);
   const [minRentDays, setMinRentDays] = useState(1);
   const [includedKit, setIncludedKit] = useState("");
   const [images, setImages] = useState<string[]>([]);
@@ -73,6 +75,8 @@ export default function RentOutClient({ editId, initialCategory = "repair" }: { 
         setPriceWeek(numOrEmpty(p.pricingTiers.week === p.rentalPricePerDay * 7 ? null : p.pricingTiers.week));
         setMarketBuyPrice(numOrEmpty(p.marketBuyPrice));
         setDepositAmount(p.depositAmount);
+        setItemValue(p.itemValue);
+        setShippable(p.shippable);
         setMinRentDays(p.minRentDays);
         setIncludedKit(p.includedKit.join("\n"));
         setImages(p.images);
@@ -89,9 +93,11 @@ export default function RentOutClient({ editId, initialCategory = "repair" }: { 
     return { price: Math.round(avg / 10) * 10, count: same.length };
   }, [catalog, category, editId]);
 
-  // Скільки власник реально отримає: оренда − комісія DBJU 15%
-  const perDaySplit = splitRent(pricePerDay, false);
-  const potentialMonthlyIncome = splitRent(pricePerDay * 15, false).ownerPayout;
+  // Скільки власник реально отримає: оренда − комісія DBJU (30% у Києві з кур'єром, 15% поштою)
+  const inKyiv = isCourierCity(place.city.trim());
+  const mainMethod = inKyiv ? "COURIER" : "POST";
+  const perDaySplit = splitRent(pricePerDay, mainMethod);
+  const potentialMonthlyIncome = splitRent(pricePerDay * 15, mainMethod).ownerPayout;
 
   const handleFiles = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -139,6 +145,8 @@ export default function RentOutClient({ editId, initialCategory = "repair" }: { 
         priceWeek: priceWeek ? Number(priceWeek) : null,
         marketBuyPrice: marketBuyPrice ? Number(marketBuyPrice) : null,
         depositAmount,
+        itemValue,
+        shippable: inKyiv ? shippable : true,
         minRentDays,
         includedKit: includedKit.split("\n").map((s) => s.trim()).filter(Boolean),
         images,
@@ -364,6 +372,11 @@ export default function RentOutClient({ editId, initialCategory = "repair" }: { 
                   <input type="number" min={1} value={depositAmount} onChange={(e) => setDepositAmount(Number(e.target.value) || 0)} required className="dbju-form-input" />
                 </div>
                 <div className="dbju-form-group">
+                  <label className="dbju-form-label">Оцінна вартість речі, ₴</label>
+                  <input type="number" min={1} value={itemValue} onChange={(e) => setItemValue(Number(e.target.value) || 0)} required className="dbju-form-input" />
+                  <span className="dbju-settings-hint" style={{ margin: 0 }}>Для DBJU Care ({careFee(itemValue)} ₴ для орендаря) і оголошеної цінності посилки</span>
+                </div>
+                <div className="dbju-form-group">
                   <label className="dbju-form-label">Мін. термін, днів</label>
                   <input type="number" min={1} max={30} value={minRentDays} onChange={(e) => setMinRentDays(Number(e.target.value) || 1)} required className="dbju-form-input" />
                 </div>
@@ -371,6 +384,29 @@ export default function RentOutClient({ editId, initialCategory = "repair" }: { 
                   <label className="dbju-form-label">Ціна нової в магазині, ₴</label>
                   <input type="number" min={1} value={marketBuyPrice} onChange={(e) => setMarketBuyPrice(e.target.value)} placeholder="необов'язково" className="dbju-form-input" />
                 </div>
+              </div>
+
+              {/* Як річ потрапить до орендаря */}
+              <div className="dbju-ai-notice" style={{ flexDirection: "column", alignItems: "stretch", gap: "6px" }}>
+                {inKyiv ? (
+                  <>
+                    <span>
+                      🚚 <strong>{COURIER_CITY}: кур&apos;єр DBJU</strong> сам забере річ у вас, огляне й почистить її (DBJU Check), привезе орендарю і
+                      поверне вам. Комісія — {Math.round(COURIER_COMMISSION_RATE * 100)}%.
+                    </span>
+                    <label className="dbju-filter-check">
+                      <input type="checkbox" checked={shippable} onChange={(e) => setShippable(e.target.checked)} />
+                      Також можна відправити поштою орендарям з інших міст (компактна річ, комісія {Math.round(POST_COMMISSION_RATE * 100)}%)
+                    </label>
+                  </>
+                ) : (
+                  <span>
+                    📦 <strong>«Безпечна угода» поштою.</strong> Кур&apos;єри DBJU поки працюють лише в м. {COURIER_CITY}, тож річ передається поштою:
+                    ви знімаєте відео пакування й відправляєте посилку, пересилку оплачує орендар. Оренда — від {POST_MIN_DAYS} днів, комісія —{" "}
+                    {Math.round(POST_COMMISSION_RATE * 100)}%. Поштою — лише компактні речі. Потрібна{" "}
+                    <a href="/profile/safety" style={{ textDecoration: "underline" }}>анкета безпеки</a>.
+                  </span>
+                )}
               </div>
 
               {/* Earning Potential Card */}
@@ -381,8 +417,8 @@ export default function RentOutClient({ editId, initialCategory = "repair" }: { 
                     до {potentialMonthlyIncome.toLocaleString("uk-UA")} ₴ / міс
                   </div>
                   <div className="dbju-earning-sub" style={{ marginTop: "4px" }}>
-                    З кожної доби: {pricePerDay} ₴ − комісія DBJU {Math.round(OWNER_COMMISSION_RATE * 100)}% ({perDaySplit.ownerCommission} ₴) ={" "}
-                    <strong>{perDaySplit.ownerPayout} ₴ вам</strong>. Орендар додатково сплачує сервісний збір {Math.round(SERVICE_FEE_RATE * 100)}%.
+                    З кожної доби: {pricePerDay} ₴ − комісія DBJU {Math.round((inKyiv ? COURIER_COMMISSION_RATE : POST_COMMISSION_RATE) * 100)}% ({perDaySplit.ownerCommission} ₴) ={" "}
+                    <strong>{perDaySplit.ownerPayout} ₴ вам</strong>.{inKyiv ? " Доставку й огляд бере на себе DBJU." : ""}
                   </div>
                 </div>
                 <LeafIcon size={28} color="var(--brand-green)" />

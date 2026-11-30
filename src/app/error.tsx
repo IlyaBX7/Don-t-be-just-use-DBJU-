@@ -13,7 +13,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
     <div className="dbju-page-container dbju-status-page">
       <div className="dbju-status-code">😕</div>
       <h1>Щось пішло не так</h1>
-      <p>Сторінку не вдалося завантажити. Спробуйте ще раз — якщо помилка повториться, напишіть нам на support@dbju.ua.</p>
+      <p>Сторінку не вдалося завантажити. Спробуйте ще раз — якщо помилка повториться, напишіть нам на support@dbju.com.ua.</p>
       {error.digest && <p style={{ fontSize: "12px", color: "var(--text-muted)" }}>Код помилки: {error.digest}</p>}
       <div className="dbju-status-actions">
         <button type="button" className="dbju-btn-primary" onClick={reset}>Спробувати ще раз</button>

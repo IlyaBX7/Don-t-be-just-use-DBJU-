@@ -1,10 +1,9 @@
 import type { Prisma } from "@prisma/client";
 
-// Завершення оренди і суперечки про пошкодження (фінансова модель, розділ 1.1, п. 6):
-// збиток покривається із застави, а якщо її не вистачає — зі страхового фонду DBJU (до 20 000 ₴).
-// Оплата поки симульована: суми лише фіксуються в базі.
+// Завершення оренди і суперечки про пошкодження (бізнес-план, стандарт DBJU Check):
+// нове пошкодження покриває DBJU Care (якщо орендар обрав опцію — до оцінної вартості речі),
+// решту — застава. Оплата поки симульована: суми лише фіксуються в базі.
 
-export const INSURANCE_LIMIT = 20_000;
 export const MAX_CLAIM_PHOTOS = 6;
 
 type Tx = Prisma.TransactionClient;
@@ -16,22 +15,25 @@ export async function finishRental(tx: Tx, booking: { id: string; productId: str
   return tx.booking.update({ where: { id: booking.id }, data: { status: "COMPLETED", completedAt: new Date(), ...data } });
 }
 
-// Скільки покривається із застави і скільки зі страхового фонду
-export function splitCompensation(amount: number, deposit: number) {
-  const fromDeposit = Math.min(amount, deposit);
-  const fromFund = Math.min(Math.max(0, amount - deposit), INSURANCE_LIMIT);
+// Максимальна компенсація: застава + покриття DBJU Care
+export const maxCompensation = (b: { depositAmount: number; careLimit: number }) => b.depositAmount + b.careLimit;
+
+// Скільки покриває DBJU Care (fromFund) і скільки утримується із застави
+export function splitCompensation(amount: number, deposit: number, careLimit: number) {
+  const fromFund = Math.min(amount, careLimit);
+  const fromDeposit = Math.min(amount - fromFund, deposit);
   return { fromDeposit, fromFund, total: fromDeposit + fromFund, depositReturned: deposit - fromDeposit };
 }
 
 export async function resolveDispute(
   tx: Tx,
-  booking: { id: string; productId: string; depositAmount: number },
+  booking: { id: string; productId: string; depositAmount: number; careLimit: number },
   disputeId: string,
   amount: number,
   resolution: string,
   resolvedById: string | null
 ) {
-  const c = splitCompensation(amount, booking.depositAmount);
+  const c = splitCompensation(amount, booking.depositAmount, booking.careLimit);
   await tx.dispute.update({
     where: { id: disputeId },
     data: {

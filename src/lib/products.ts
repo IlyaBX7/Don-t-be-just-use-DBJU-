@@ -3,6 +3,7 @@ import type { Product } from "../types/product";
 import { CATEGORY_BY_KEY, isCategoryKey } from "./categories";
 import { toISODate } from "./dates";
 import { findCity } from "./ukraine";
+import { isCourierCity } from "./pricing";
 
 export const CATEGORIES = CATEGORY_BY_KEY;
 export { isCategoryKey };
@@ -92,6 +93,9 @@ export function toApiProduct(p: ProductRow): Product {
     marketBuyPrice: p.marketBuyPrice ?? undefined,
     purchasePrice: p.purchasePrice ?? undefined,
     buybackRebatePercent: p.buybackPercent,
+    itemValue: p.itemValue ?? p.depositAmount,
+    shippable: p.shippable,
+    courierAvailable: isCourierCity(p.city),
     location: publicLocation(p),
     city: p.city,
     region: p.region,

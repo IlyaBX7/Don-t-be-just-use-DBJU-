@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "../../../../../lib/prisma";
 import { requireAdmin } from "../../../../../lib/adminGuard";
-import { INSURANCE_LIMIT, resolveDispute } from "../../../../../lib/disputes";
+import { maxCompensation, resolveDispute } from "../../../../../lib/disputes";
 import { notify } from "../../../../../lib/notify";
 import { rewardReferralIfFirstRental } from "../../../../../lib/referrals";
 
@@ -16,7 +16,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/
     return NextResponse.json({ error: "Відкритої суперечки не знайдено" }, { status: 404 });
   }
   const sum = Number(amount);
-  const max = Math.min(booking.dispute.claimAmount, booking.depositAmount + INSURANCE_LIMIT);
+  const max = Math.min(booking.dispute.claimAmount, maxCompensation(booking));
   if (!Number.isInteger(sum) || sum < 0 || sum > max) {
     return NextResponse.json({ error: `Сума — від 0 до ${max} ₴` }, { status: 400 });
   }
@@ -25,7 +25,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/admin/
 
   const c = await prisma.$transaction((tx) => resolveDispute(tx, booking, booking.dispute!.id, sum, text, g.admin.id));
   const name = booking.product.name;
-  await notify(booking.ownerId, { type: "DISPUTE", title: "Рішення у суперечці", body: `«${name}»: компенсація ${c.total} ₴ (із застави ${c.fromDeposit} ₴, страховий фонд ${c.fromFund} ₴). ${text}`, link: "/profile/listings" });
+  await notify(booking.ownerId, { type: "DISPUTE", title: "Рішення у суперечці", body: `«${name}»: компенсація ${c.total} ₴ (із застави ${c.fromDeposit} ₴, DBJU Care ${c.fromFund} ₴). ${text}`, link: "/profile/listings" });
   await notify(booking.renterId, { type: "DISPUTE", title: "Рішення у суперечці", body: `«${name}»: утримано ${c.fromDeposit} ₴ із застави, повернуто ${c.depositReturned} ₴. ${text}`, link: "/rentals" });
   await rewardReferralIfFirstRental(booking.renterId);
   return NextResponse.json({ success: true, ...c });

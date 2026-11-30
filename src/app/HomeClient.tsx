@@ -108,7 +108,7 @@ export default function HomeClient({ initialCategory, initialQuery }: HomeProps)
                 <div className="dbju-trust-icon-box">
                   <BoxIcon size={20} />
                 </div>
-                <span>Самовивіз у власника або кур&apos;єр до дверей</span>
+                <span>Кур&apos;єр DBJU по Києву, «Безпечна угода» поштою по Україні</span>
               </div>
             </div>
 
@@ -287,7 +287,7 @@ export default function HomeClient({ initialCategory, initialQuery }: HomeProps)
                     Отримання
                   </h4>
                   <p style={{ fontSize: "14px", color: "var(--text-secondary)", lineHeight: "1.4" }}>
-                    Забираєте річ у власника або замовляєте кур&apos;єра до дверей. Код замовлення — у розділі «Мої оренди».
+                    Кур&apos;єр DBJU привозить річ після огляду й чистки (DBJU Check), а по Україні — пошта. Ви перевіряєте її та підписуєте акт.
                   </p>
                 </div>
 
@@ -296,10 +296,10 @@ export default function HomeClient({ initialCategory, initialQuery }: HomeProps)
                     3
                   </div>
                   <h4 style={{ fontSize: "17px", fontWeight: "800", marginBottom: "6px" }}>
-                    Повернення з фотозвітом
+                    Повернення
                   </h4>
                   <p style={{ fontSize: "14px", color: "var(--text-secondary)", lineHeight: "1.4" }}>
-                    Повертаєте річ і робите фото. Власник підтверджує стан — і застава автоматично розблоковується.
+                    Кур&apos;єр забирає річ і порівнює з першими фото. Власник підтверджує стан — і застава автоматично розблоковується.
                   </p>
                 </div>
               </div>

@@ -74,7 +74,7 @@ export function BookingChat({ bookingId, title, otherName, onClose }: { bookingI
             <p style={{ color: "var(--text-muted)", fontSize: "14px" }}>Завантаження…</p>
           ) : messages.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: "14px", textAlign: "center", padding: "20px 0" }}>
-              Домовтеся про час і місце передачі. Не переходьте в інші месенджери й не передавайте гроші напряму — інакше захист DBJU не діятиме.
+              Уточніть деталі доставки. Не переходьте в інші месенджери й не передавайте гроші напряму — інакше захист DBJU не діятиме.
             </p>
           ) : (
             messages.map((m) => (

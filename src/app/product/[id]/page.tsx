@@ -14,6 +14,7 @@ import { ReportButton } from "../../../components/ReportButton";
 import { isRentedNow, rentalLongLabel, rentalShortLabel } from "../../../lib/rentalStatus";
 import { BookingModal } from "../../../components/BookingModal";
 import { Footer } from "../../../components/Footer/Footer";
+import { COURIER_FEE, POST_MIN_DAYS, careFee } from "../../../lib/pricing";
 import { 
   ArrowLeftIcon, 
   LocationPinIcon, 
@@ -162,10 +163,17 @@ export default function ProductDetailPage() {
               )}
               <div className="dbju-detail-location" style={{ marginTop: "8px" }}>
                 <LocationPinIcon size={18} color="var(--brand-green)" />
-                <span>
-                  {product.location} · самовивіз або кур&apos;єр
-                </span>
+                <span>{product.location}</span>
               </div>
+              <ul className="dbju-delivery-facts">
+                {product.courierAvailable && (
+                  <li>🚚 Кур&apos;єр DBJU по Києву — {COURIER_FEE} ₴: забере у власника, огляне й почистить (DBJU Check), привезе і забере назад</li>
+                )}
+                {product.shippable && (
+                  <li>📦 «Безпечна угода» поштою по Україні — від {POST_MIN_DAYS} днів, пересилку оплачує орендар</li>
+                )}
+                <li>🛡️ DBJU Care — {careFee(product.itemValue)} ₴: захист від випадкових пошкоджень до {product.itemValue.toLocaleString("uk-UA")} ₴</li>
+              </ul>
             </div>
 
             {isRentedNow(product) && (

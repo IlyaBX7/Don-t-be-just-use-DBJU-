@@ -8,6 +8,7 @@ import { useApp } from "../../../components/AppProvider";
 import { LoginRequired, PageLoading, EmptyState, ErrorBox } from "../../../components/LoginRequired";
 import { ProductThumb } from "../../../components/ProductThumb";
 import { BookingStatusPill, DELIVERY_LABEL } from "../../../components/BookingStatus";
+import { HandoverPanel } from "../../../components/HandoverPanel";
 import { ReviewModal } from "../../../components/Reviews";
 import { PhotoPicker, PhotoStrip } from "../../../components/PhotoPicker";
 import { BookingChat } from "../../../components/BookingChat";
@@ -216,7 +217,7 @@ function OwnerBookingCard({ booking: b, onUpdate }: { booking: Booking; onUpdate
     }
   };
 
-  const maxClaim = b.depositAmount + 20000;
+  const maxClaim = b.depositAmount + b.careLimit; // застава + покриття DBJU Care
 
   return (
     <div className="dbju-active-rental-card" style={{ gap: "14px" }}>
@@ -236,7 +237,7 @@ function OwnerBookingCard({ booking: b, onUpdate }: { booking: Booking; onUpdate
           <div style={{ fontSize: "13px", color: "var(--text-muted)", marginTop: "2px" }}>
             Орендар: <Link href={`/users/${b.renter.id}`} style={{ fontWeight: 800, textDecoration: "underline" }}>{b.renter.name}</Link>
             {b.renter.phone && ` · ${b.renter.phone}`} · {DELIVERY_LABEL[b.deliveryMethod]}
-            {b.deliveryMethod === "COURIER" && b.deliveryAddress && ` (${b.deliveryAddress})`}
+            {b.protection && b.careLimit > 0 && " · DBJU Care"}
           </div>
           <button type="button" className="dbju-btn-small" style={{ marginTop: "6px", padding: "4px 10px", fontSize: "12px" }} onClick={() => setChatOpen(true)}>
             💬 Написати орендарю
@@ -263,7 +264,9 @@ function OwnerBookingCard({ booking: b, onUpdate }: { booking: Booking; onUpdate
         </div>
       )}
 
-      {b.status === "PAID" && b.handoverPhotos.length === 0 && (
+      <HandoverPanel booking={b} viewer="owner" onUpdate={onUpdate} />
+
+      {b.deliveryMethod === "PICKUP" && b.status === "PAID" && b.handoverPhotos.length === 0 && (
         <div className="dbju-ai-notice" style={{ flexDirection: "column", alignItems: "stretch" }}>
           <span>📸 Перед передачею сфотографуйте стан речі — це ваш доказ, якщо при поверненні знайдуться пошкодження.</span>
           <PhotoPicker value={handover} onChange={setHandover} max={4} kind="report" label="Фото стану" />
@@ -277,7 +280,13 @@ function OwnerBookingCard({ booking: b, onUpdate }: { booking: Booking; onUpdate
 
       {b.status === "RETURNED" && !disputeOpen && (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <div style={{ fontWeight: 800 }}>Перевірте стан речі: порівняйте фото при отриманні й поверненні</div>
+          <div style={{ fontWeight: 800 }}>
+            {b.deliveryMethod === "PICKUP"
+              ? "Перевірте стан речі: порівняйте фото при отриманні й поверненні"
+              : b.acts.some((a) => a.kind === "RETURN" && a.damageFound)
+                ? "У акті повернення зафіксовано пошкодження — повідомте про нього, щоб отримати компенсацію"
+                : "Річ повернулась. Перевірте стан і підтвердьте — або повідомте про пошкодження протягом 24 годин"}
+          </div>
           <input
             type="text"
             value={note}
@@ -301,8 +310,10 @@ function OwnerBookingCard({ booking: b, onUpdate }: { booking: Booking; onUpdate
         <div className="dbju-dispute-box">
           <strong>Повідомити про пошкодження</strong>
           <span style={{ fontSize: "13px" }}>
-            Збиток покривається із застави ({b.depositAmount} ₴), а якщо її не вистачає — зі страхового фонду DBJU (до 20 000 ₴).
-            Орендар може погодитися або оскаржити — тоді рішення ухвалить адміністратор за фото «до/після».
+            {b.careLimit > 0
+              ? `Орендар обрав DBJU Care: збиток до ${b.careLimit.toLocaleString("uk-UA")} ₴ покриває DBJU, решту — застава (${b.depositAmount} ₴).`
+              : `Збиток покривається із застави (${b.depositAmount} ₴).`}{" "}
+            Орендар може погодитися або оскаржити — тоді рішення ухвалить адміністратор за актами DBJU Check «до/після».
           </span>
           <textarea
             value={claim.reason}
@@ -346,7 +357,7 @@ function OwnerBookingCard({ booking: b, onUpdate }: { booking: Booking; onUpdate
         </div>
       )}
 
-      {b.status === "PAID" && (
+      {b.status === "PAID" && !b.acts.some((a) => a.kind === "OUTBOUND") && (
         <button
           type="button"
           className="dbju-btn-small danger"
@@ -358,7 +369,7 @@ function OwnerBookingCard({ booking: b, onUpdate }: { booking: Booking; onUpdate
         </button>
       )}
 
-      {b.status === "PICKED_UP" && (
+      {b.status === "PICKED_UP" && b.deliveryMethod === "PICKUP" && (
         <div style={{ fontSize: "13px", color: "var(--text-muted)" }}>Річ у орендаря. Очікуємо повернення до {formatRange(b.endDate, b.endDate)}.</div>
       )}
 

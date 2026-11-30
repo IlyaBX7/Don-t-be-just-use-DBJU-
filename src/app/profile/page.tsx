@@ -22,7 +22,7 @@ import { Avatar } from "../../components/Avatar";
 import { ratingText } from "../../components/Reviews";
 import { LoginRequired, PageLoading, ErrorBox } from "../../components/LoginRequired";
 import { api } from "../../lib/api";
-import { PLUS_PRICE } from "../../lib/pricing";
+import { PLUS_ENABLED, PLUS_PRICE } from "../../lib/pricing";
 import type { CurrentUser } from "../../types/user";
 
 export default function ProfilePage() {
@@ -145,20 +145,22 @@ export default function ProfilePage() {
                 </button>
               </div>
 
-              {/* Subscription Card DBJU+ */}
+              {/* Підписка DBJU+ — з 2-го року (бізнес-план), поки прихована */}
+              {PLUS_ENABLED && (
               <div className="dbju-subscription-card">
                 <div className="dbju-subscription-head">
                   <span className="dbju-plus-logo">DBJU+</span>
                   <span className="dbju-plus-price">{PLUS_PRICE} ₴ / міс</span>
                 </div>
                 <p className="dbju-subscription-benefits">
-                  Оренди без сервісного збору 5% · пріоритетна підтримка
+                  Безкоштовна доставка кур&apos;єром · −15% на оренду
                   {isPlus && user.plusUntil && ` · активна до ${new Date(user.plusUntil).toLocaleDateString("uk-UA", { timeZone: "Europe/Kyiv" })}`}
                 </p>
                 <button type="button" className="dbju-btn-try-free" onClick={() => setModal("plus")}>
                   {isPlus ? "✓ Підписка активна — керувати" : "Спробувати місяць безкоштовно"}
                 </button>
               </div>
+              )}
 
               {/* Menu Items List */}
               <div className="dbju-profile-menu">
@@ -175,17 +177,21 @@ export default function ProfilePage() {
                 {user.role === "ADMIN" && (
                   <MenuLink href="/admin/finance" icon={<WalletBagIcon size={20} />} title="Фінанси платформи" right="Дохід, маржа, беззбитковість" />
                 )}
+                {(user.role === "COURIER" || user.role === "ADMIN") && (
+                  <MenuLink href="/courier" icon={<BoxIcon size={20} />} title="Кабінет кур'єра" right="Забір, огляд DBJU Check, доставка" />
+                )}
+                <MenuLink href="/profile/safety" icon={<UserIcon size={20} />} title="«Безпечна угода» поштою" right={user.safetySignedAt ? "✓ Анкету підписано" : "Анкета безпеки для оренди по Україні"} />
                 <MenuLink href="/profile/referrals" icon={<WalletBagIcon size={20} />} title="Запросіть друзів" right={stats?.bonusBalance ? `бонусів: ${stats.bonusBalance} ₴` : "+100 ₴ вам і другу"} />
                 <MenuLink href="/requests" icon={<SearchIcon size={20} />} title="Запити на речі" right="Що шукають люди" />
                 <MenuLink href={`/users/${user.id}`} icon={<SearchIcon size={20} />} title="Мій публічний профіль" right="Речі та відгуки, як їх бачать інші" />
                 <MenuLink href="/help#faq" icon={<SearchIcon size={20} />} title="Як це працює" right="Правила, захист, FAQ" />
-                <a href="mailto:support@dbju.ua" className="dbju-profile-menu-item">
+                <a href="mailto:support@dbju.com.ua" className="dbju-profile-menu-item">
                   <div className="dbju-menu-item-left">
                     <ChatBubbleIcon size={20} />
                     <span className="dbju-menu-item-title">Підтримка</span>
                   </div>
                   <div className="dbju-menu-item-right">
-                    <span>support@dbju.ua</span>
+                    <span>support@dbju.com.ua</span>
                     <ChevronRightIcon size={18} />
                   </div>
                 </a>

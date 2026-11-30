@@ -12,7 +12,8 @@ import { daysInclusive, isISODate, parseISODate, todayISO, addDays, formatDay, f
 import { notify } from "../../../lib/notify";
 import { bonusBalance } from "../../../lib/referrals";
 import { ACTIVE_RENTAL_STATUSES } from "../../../lib/products";
-import { quote, DELIVERY_OPTIONS, type DeliveryMethod } from "../../../lib/pricing";
+import { quote, isCourierCity, POST_MIN_DAYS, COURIER_CITY, type DeliveryMethod } from "../../../lib/pricing";
+import { postAddress, readSafetyProfile } from "../../../lib/safeDeal";
 
 const MAX_DAYS = 30;
 const MAX_AHEAD_DAYS = 90;
@@ -43,17 +44,23 @@ export async function POST(request: Request) {
     const user = await getCurrentUser();
     if (!user) throw new BookingError("Потрібно увійти в акаунт", 401);
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") throw new BookingError("Некоректний запит");
     const { productId, startDate, endDate } = body;
+    // Київ — кур'єр DBJU; уся Україна — «Безпечна угода» поштою. Самовивозу немає.
     const deliveryMethod = body.deliveryMethod as DeliveryMethod;
-    const deliveryAddress =
-      typeof body.deliveryAddress === "string" ? body.deliveryAddress.trim().slice(0, 255) : "";
+    const courierAddress =
+      typeof body.deliveryAddress === "string" ? body.deliveryAddress.trim().replace(/\s+/g, " ").slice(0, 200) : "";
 
     if (typeof productId !== "string") throw new BookingError("Не вказано товар");
     if (!isISODate(startDate) || !isISODate(endDate)) throw new BookingError("Оберіть дати оренди");
-    if (!(deliveryMethod in DELIVERY_OPTIONS)) throw new BookingError("Оберіть спосіб отримання");
-    if (deliveryMethod === "COURIER" && !deliveryAddress) {
-      throw new BookingError("Вкажіть адресу для кур'єра");
+    if (deliveryMethod !== "COURIER" && deliveryMethod !== "POST") throw new BookingError("Оберіть спосіб доставки");
+    if (deliveryMethod === "COURIER" && courierAddress.length < 5) {
+      throw new BookingError("Вкажіть адресу в Києві, куди кур'єр привезе річ");
+    }
+    const safety = readSafetyProfile(user.safetyProfile);
+    if (deliveryMethod === "POST" && (!user.safetySignedAt || !safety)) {
+      throw new BookingError("Для оренди поштою заповніть анкету безпеки й підпишіть Правила безпечної угоди", 403);
     }
 
     const today = todayISO();
@@ -91,6 +98,13 @@ export async function POST(request: Request) {
       if (days < product.minRentDays) {
         throw new BookingError(`Мінімальний термін оренди цієї речі — ${product.minRentDays} дн.`);
       }
+      if (deliveryMethod === "COURIER" && !isCourierCity(product.city)) {
+        throw new BookingError(`Кур'єр DBJU поки працює лише в м. ${COURIER_CITY}. Цю річ можна орендувати поштою.`);
+      }
+      if (deliveryMethod === "POST") {
+        if (!product.shippable) throw new BookingError("Цю річ не відправляють поштою — лише кур'єром DBJU по Києву");
+        if (days < POST_MIN_DAYS) throw new BookingError(`Мінімальний строк оренди поштою — ${POST_MIN_DAYS} днів`);
+      }
 
       const conflict = await tx.booking.findFirst({
         where: {
@@ -102,6 +116,8 @@ export async function POST(request: Request) {
       });
       if (conflict) throw new BookingError("Ці дати вже зайняті. Оберіть інші.", 409);
 
+      const itemValue = product.itemValue ?? product.depositAmount;
+      const care = body.care === true;
       const q = quote(
         {
           pricePerDay: product.rentalPricePerDay,
@@ -110,7 +126,7 @@ export async function POST(request: Request) {
         },
         days,
         deliveryMethod,
-        isPlusActive(user.plusUntil)
+        { care, itemValue, isPlus: isPlusActive(user.plusUntil) }
       );
 
       // Бонуси реферальної програми: зменшують суму для орендаря, власник отримує свою частку повністю
@@ -118,7 +134,7 @@ export async function POST(request: Request) {
       if (body.useBonus === true) {
         await tx.$queryRaw`SELECT id FROM User WHERE id = ${user.id} FOR UPDATE`;
         const balance = await bonusBalance(user.id, tx);
-        bonusUsed = Math.max(0, Math.min(balance, q.rentAmount + q.serviceFee));
+        bonusUsed = Math.max(0, Math.min(balance, q.rentAmount - q.plusDiscount + q.careFee));
       }
 
       const created = await tx.booking.create({
@@ -132,15 +148,17 @@ export async function POST(request: Request) {
           endDate: parseISODate(endDate),
           days,
           deliveryMethod,
-          deliveryAddress: deliveryMethod === "COURIER" ? deliveryAddress : product.location,
-          // Розподіл грошей за фінансовою моделлю: орендар +5%, власник −15%
+          // Куди доставити: адреса в Києві для кур'єра або відділення пошти з анкети безпеки
+          deliveryAddress: deliveryMethod === "COURIER" ? `${COURIER_CITY}, ${courierAddress}` : postAddress(safety!),
+          // Розподіл грошей за бізнес-планом: комісія DBJU з власника 30% (кур'єр) або 15% (пошта)
           rentAmount: q.rentAmount,
-          serviceFee: q.serviceFee,
+          serviceFee: 0,
           ownerCommission: q.ownerCommission,
           ownerPayout: q.ownerPayout,
           deliveryCost: q.deliveryCost,
-          protection: true, // захист включено в кожну оренду (страховий фонд з комісії платформи)
-          protectionCost: 0,
+          protection: care, // DBJU Care — окрема опція
+          protectionCost: q.careFee,
+          careLimit: care ? itemValue : 0,
           totalAmount: q.totalAmount - bonusUsed,
           depositAmount: product.depositAmount,
         },
@@ -154,12 +172,27 @@ export async function POST(request: Request) {
       return created;
     });
 
+    const range = formatRange(startDate, endDate);
     await notify(created.ownerId, {
       type: "NEW_BOOKING",
       title: "Нове бронювання",
-      body: `${user.name} орендує «${created.product.name}» на ${formatRange(startDate, endDate)}. Ви отримаєте ${created.ownerPayout} ₴.`,
+      body:
+        deliveryMethod === "POST"
+          ? `${user.name} орендує «${created.product.name}» на ${range} поштою. Відправте річ протягом 24 годин: відео пакування + ТТН. Ви отримаєте ${created.ownerPayout} ₴.`
+          : `${user.name} орендує «${created.product.name}» на ${range}. Кур'єр DBJU забере річ ${formatDay(startDate)}. Ви отримаєте ${created.ownerPayout} ₴.`,
       link: "/profile/listings",
     });
+    if (deliveryMethod === "COURIER") {
+      const couriers = await prisma.user.findMany({ where: { role: "COURIER", blockedAt: null }, select: { id: true } });
+      for (const c of couriers) {
+        await notify(c.id, {
+          type: "COURIER_TASK",
+          title: "Нове замовлення для кур'єра",
+          body: `«${created.product.name}»: забрати у власника ${formatDay(startDate)}, повернути ${formatDay(endDate)}.`,
+          link: "/courier",
+        });
+      }
+    }
 
     return NextResponse.json(toApiBooking(created, user.id), { status: 201 });
   } catch (error) {

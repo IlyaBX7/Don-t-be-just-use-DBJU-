@@ -4,8 +4,8 @@ import { getCurrentUser } from "../../../../lib/session";
 import { BLOCKING_STATUSES, bookingInclude, isPlusActive, toApiBooking } from "../../../../lib/bookings";
 import { addDays, formatDay, parseISODate, toISODate, todayISO } from "../../../../lib/dates";
 import { quote, splitRent } from "../../../../lib/pricing";
-import { isUploadUrl } from "../../../../lib/uploads";
-import { INSURANCE_LIMIT, MAX_CLAIM_PHOTOS, finishRental, resolveDispute } from "../../../../lib/disputes";
+import { isUploadUrl, isVideoUrl } from "../../../../lib/uploads";
+import { MAX_CLAIM_PHOTOS, finishRental, maxCompensation, resolveDispute } from "../../../../lib/disputes";
 import { notify, type NotifyInput } from "../../../../lib/notify";
 import { rewardReferralIfFirstRental } from "../../../../lib/referrals";
 
@@ -33,9 +33,13 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/api/bookings/[i
 }
 
 // PATCH /api/bookings/:id { action } — перехід між етапами оренди
-//   handover        (власник)  PAID              фото стану перед передачею (необов'язково)
-//   pickup          (орендар)  PAID → PICKED_UP  забрав річ + фото стану при отриманні (обов'язково)
-//   return          (орендар)  PICKED_UP → RETURNED   повернув + фотозвіт
+//   Передача речі за стандартом DBJU Check (акти OUTBOUND — до орендаря, RETURN — назад):
+//   sign            (сторона)  підписати акт: кур'єр склав акт → підписує той, хто передає, потім той, хто отримує.
+//                              Підпис отримувача в OUTBOUND → PICKED_UP, у RETURN → RETURNED.
+//                              Пошта: орендар підтверджує отримання відео розпакування.
+//   ship            (пошта)    відправник складає акт сам: відео пакування + ТТН (власник — OUTBOUND, орендар — RETURN)
+//   Старі бронювання із самовивозом (PICKUP):
+//   handover / pickup / return — фото власника, фото при отриманні, фотозвіт повернення
 //   complete        (власник)  RETURNED → COMPLETED   стан у порядку, застава повертається
 //   dispute         (власник)  RETURNED → DISPUTED    є пошкодження: опис, фото, сума компенсації
 //   dispute_accept  (орендар)  DISPUTED           погоджується з сумою → COMPLETED
@@ -53,7 +57,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/bookin
     let rewardRenter: string | null = null;
 
     const updatedId = await prisma.$transaction(async (tx) => {
-      const booking = await tx.booking.findUnique({ where: { id }, include: { product: true, dispute: true } });
+      const booking = await tx.booking.findUnique({ where: { id }, include: { product: true, dispute: true, acts: true } });
       if (!booking) throw new ActionError("Бронювання не знайдено", 404);
       const isRenter = booking.renterId === user.id;
       const isOwner = booking.ownerId === user.id;
@@ -67,7 +71,98 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/bookin
       const toOwner = (n: NotifyInput) => notifications.push({ userId: booking.ownerId, n: { link: ownerLink, ...n } });
       const toRenter = (n: NotifyInput) => notifications.push({ userId: booking.renterId, n: { link: renterLink, ...n } });
 
+      const legacy = booking.deliveryMethod === "PICKUP";
+      if (["handover", "pickup", "return"].includes(action) && !legacy) {
+        throw new ActionError("Передачу речі оформлює кур'єр DBJU або пошта — підпишіть акт DBJU Check");
+      }
+      const outbound = booking.acts.find((a) => a.kind === "OUTBOUND");
+      const back = booking.acts.find((a) => a.kind === "RETURN");
+
       switch (action) {
+        case "ship": {
+          if (booking.deliveryMethod !== "POST") throw new ActionError("Відправлення поштою — лише для «Безпечної угоди»");
+          const kind = body.kind === "RETURN" ? "RETURN" : "OUTBOUND";
+          if (kind === "OUTBOUND") {
+            if (!isOwner) throw new ActionError("Річ відправляє власник", 403);
+            if (booking.status !== "PAID") throw new ActionError("Оренду вже розпочато або закрито");
+            if (outbound) throw new ActionError("Річ уже відправлено");
+            if (!user.safetySignedAt) throw new ActionError("Спочатку заповніть анкету безпеки й підпишіть Правила безпечної угоди", 403);
+          } else {
+            if (!isRenter) throw new ActionError("Річ повертає орендар", 403);
+            if (booking.status !== "PICKED_UP") throw new ActionError("Спочатку підтвердьте отримання речі");
+            if (back) throw new ActionError("Річ уже відправлено назад");
+          }
+          if (!isVideoUrl(body.video)) throw new ActionError("Додайте відео пакування речі — воно захищає обидві сторони");
+          const tracking = String(body.tracking ?? "").replace(/\s+/g, "").toUpperCase();
+          if (!/^[0-9A-Z-]{8,40}$/.test(tracking)) throw new ActionError("Вкажіть номер ТТН (від 8 символів)");
+          const photos = body.photos === undefined ? [] : photoList(body.photos, 0, 6);
+          if (!photos) throw new ActionError("Фото — до 6 штук");
+          const c = (body.checklist ?? {}) as Record<string, unknown>;
+          await tx.checkAct.create({
+            data: {
+              bookingId: id,
+              kind,
+              createdById: user.id,
+              photos,
+              video: body.video,
+              checklist: { complete: c.complete === true, works: c.works === true, clean: c.clean === true },
+              notes: typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) || null : null,
+              trackingNumber: tracking,
+              senderSignedAt: now,
+            },
+          });
+          if (kind === "OUTBOUND") {
+            toRenter({ type: "SHIPPED", title: "Річ відправлено", body: `«${name}»: ТТН ${tracking}. Після отримання зніміть відео розпакування й підтвердьте отримання.` });
+          } else {
+            toOwner({ type: "SHIPPED", title: "Річ відправлено назад", body: `«${name}»: ТТН ${tracking}. Після отримання перевірте стан і підтвердьте.` });
+          }
+          return id;
+        }
+
+        case "sign": {
+          if (legacy) throw new ActionError("Для цього бронювання акти не складаються");
+          const kind = body.kind === "RETURN" ? "RETURN" : "OUTBOUND";
+          const act = kind === "OUTBOUND" ? outbound : back;
+          if (!act) throw new ActionError(booking.deliveryMethod === "POST" ? "Річ ще не відправлено" : "Кур'єр ще не склав акт огляду");
+          // Хто передає і хто отримує річ за цим актом
+          const isSender = kind === "OUTBOUND" ? isOwner : isRenter;
+          const isReceiver = kind === "OUTBOUND" ? isRenter : isOwner;
+          if (kind === "OUTBOUND" && booking.status !== "PAID") throw new ActionError("Акт передачі вже підписано");
+          if (kind === "RETURN" && booking.status !== "PICKED_UP") throw new ActionError("Акт повернення вже підписано");
+
+          if (isSender && !act.senderSignedAt) {
+            await tx.checkAct.update({ where: { id: act.id }, data: { senderSignedAt: now } });
+            if (kind === "OUTBOUND") toRenter({ type: "ACT", title: "Кур'єр везе річ", body: `«${name}»: власник підписав акт DBJU Check. Перевірте річ при отриманні й підпишіть акт.` });
+            else toOwner({ type: "ACT", title: "Кур'єр везе річ назад", body: `«${name}»: орендар підписав акт повернення. Перевірте річ і підпишіть акт.` });
+            return id;
+          }
+          if (!isReceiver) throw new ActionError("Ви вже підписали цей акт");
+          if (!act.senderSignedAt) throw new ActionError("Спочатку акт підписує сторона, яка передає річ");
+          if (act.receiverSignedAt) throw new ActionError("Акт уже підписано");
+          let receiverVideo: string | null = null;
+          if (booking.deliveryMethod === "POST" && kind === "OUTBOUND") {
+            if (!isVideoUrl(body.video)) throw new ActionError("Додайте відео розпакування — без нього претензії щодо стану не приймаються");
+            receiverVideo = body.video;
+          } else if (body.video !== undefined && body.video !== null) {
+            if (!isVideoUrl(body.video)) throw new ActionError("Некоректне відео");
+            receiverVideo = body.video;
+          }
+          await tx.checkAct.update({ where: { id: act.id }, data: { receiverSignedAt: now, receiverVideo } });
+          if (kind === "OUTBOUND") {
+            await tx.product.updateMany({ where: { id: booking.productId, status: "AVAILABLE" }, data: { status: "RENTED" } });
+            await tx.booking.update({ where: { id }, data: { status: "PICKED_UP", pickedUpAt: now } });
+            toOwner({ type: "PICKUP", title: "Орендар отримав річ", body: `«${name}»: акт DBJU Check підписано обома сторонами. Повернення — ${formatDay(toISODate(booking.endDate))}.` });
+          } else {
+            await tx.booking.update({ where: { id }, data: { status: "RETURNED", returnedAt: now } });
+            toRenter({
+              type: "RETURN",
+              title: "Річ повернулася до власника",
+              body: `«${name}»: власник отримав річ. Заставу буде повернуто після підтвердження стану.`,
+            });
+          }
+          return id;
+        }
+
         case "handover": {
           if (!isOwner) throw new ActionError("Фото при передачі додає власник", 403);
           if (booking.status !== "PAID" && booking.status !== "PICKED_UP") throw new ActionError("Оренда вже завершена");
@@ -117,8 +212,8 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/bookin
           const amount = Number(body.claimAmount);
           if (reason.length < 10) throw new ActionError("Опишіть пошкодження детальніше (від 10 символів)");
           if (!photos) throw new ActionError(`Додайте фото пошкодження (1–${MAX_CLAIM_PHOTOS})`);
-          if (!Number.isInteger(amount) || amount < 1 || amount > booking.depositAmount + INSURANCE_LIMIT) {
-            throw new ActionError(`Сума компенсації — від 1 до ${booking.depositAmount + INSURANCE_LIMIT} ₴`);
+          if (!Number.isInteger(amount) || amount < 1 || amount > maxCompensation(booking)) {
+            throw new ActionError(`Сума компенсації — від 1 до ${maxCompensation(booking)} ₴ (застава${booking.careLimit ? " + DBJU Care" : ""})`);
           }
           await tx.dispute.create({
             data: { bookingId: id, openedById: user.id, reason: reason.slice(0, 3000), photos, claimAmount: amount },
@@ -154,6 +249,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/bookin
 
         case "cancel": {
           if (booking.status !== "PAID") throw new ActionError("Скасувати можна лише до отримання речі");
+          if (outbound) throw new ActionError(booking.deliveryMethod === "POST" ? "Річ уже відправлено — скасувати не можна" : "Кур'єр уже забрав річ — скасувати не можна");
           await tx.booking.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: now } });
           // Використані бонуси повертаються орендарю
           if (booking.bonusUsed > 0) {
@@ -191,12 +287,12 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/bookin
             { pricePerDay: booking.product.rentalPricePerDay, price3Days: booking.product.price3Days, priceWeek: booking.product.priceWeek },
             days,
             booking.deliveryMethod,
-            isPlusActive(renter.plusUntil)
+            { isPlus: isPlusActive(renter.plusUntil) }
           );
           const rentAmount = Math.max(q.rentAmount, booking.rentAmount);
-          const split = splitRent(rentAmount, isPlusActive(renter.plusUntil));
-          const serviceFee = Math.max(split.serviceFee, booking.serviceFee);
-          const extraCharge = rentAmount - booking.rentAmount + (serviceFee - booking.serviceFee);
+          const split = splitRent(rentAmount, booking.deliveryMethod);
+          const serviceFee = booking.serviceFee;
+          const extraCharge = rentAmount - booking.rentAmount;
           await tx.booking.update({
             where: { id },
             data: {

@@ -26,8 +26,11 @@ export interface Product {
   marketBuyPrice?: number;
   purchasePrice?: number;
   buybackRebatePercent: number;
+  itemValue: number; // оцінна вартість речі (для DBJU Care і оголошеної цінності посилки)
+  shippable: boolean; // можна передати поштою («Безпечна угода»)
+  courierAvailable: boolean; // доставка кур'єром DBJU (лише Київ)
 
-  // Адреса самовивозу
+  // Адреса речі (кур'єр забирає звідси)
   location: string; // текст для показу: публічно — лише місто; власнику — повна адреса
   city: string | null;
   region: string | null;

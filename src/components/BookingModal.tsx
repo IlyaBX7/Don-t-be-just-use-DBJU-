@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { Product } from "../types/product";
 import { api } from "../lib/api";
 import { addDays, daysInclusive, formatRange, MONTHS_NOM, parseISODate } from "../lib/dates";
-import { DELIVERY_OPTIONS, SERVICE_FEE_RATE, pluralDays, quote, type DeliveryMethod } from "../lib/pricing";
+import Link from "next/link";
+import { CARE_TIERS, COURIER_CITY, COURIER_FEE, POST_MIN_DAYS, pluralDays, quote } from "../lib/pricing";
+import type { SafetyProfile } from "../lib/safeDeal";
 import { useApp } from "./AppProvider";
 import { ErrorBox } from "./LoginRequired";
 import { isRentedNow, rentalLongLabel, rentalShortLabel } from "../lib/rentalStatus";
 import {
   ArrowLeftIcon,
-  UserIcon,
   ScooterIcon,
   ShieldCheckIcon,
   CheckIcon
@@ -66,8 +67,21 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
   const [pickingEnd, setPickingEnd] = useState(false);
   const [monthOffset, setMonthOffset] = useState(0);
 
-  const [deliveryMethod, setDeliveryMethod] = useState<DeliveryMethod>("PICKUP");
+  // Київ — кур'єр DBJU; уся Україна — «Безпечна угода» поштою
+  const [deliveryMethod, setDeliveryMethod] = useState<"COURIER" | "POST">(product.courierAvailable ? "COURIER" : "POST");
   const [courierAddress, setCourierAddress] = useState("");
+  const [care, setCare] = useState(false);
+  const minDays = deliveryMethod === "POST" ? Math.max(product.minRentDays, POST_MIN_DAYS) : product.minRentDays;
+
+  // Анкета безпеки — потрібна для оренди поштою
+  const [safety, setSafety] = useState<{ profile: SafetyProfile | null; signedAt: string | null } | null>(null);
+  useEffect(() => {
+    if (!user || deliveryMethod !== "POST" || safety) return;
+    api<{ profile: SafetyProfile | null; signedAt: string | null }>("/api/user/safety")
+      .then(setSafety)
+      .catch(() => setSafety({ profile: null, signedAt: null }));
+  }, [user, deliveryMethod, safety]);
+  const safetyReady = Boolean(safety?.signedAt && safety.profile);
 
   const [isPaying, setIsPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -81,7 +95,8 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
         setRental({ rentedUntil: data.rentedUntil, rentalPhase: data.rentalPhase });
         setPickingEnd(false);
         setBooked(data.booked);
-        const len = Math.max(initialDays ?? product.minRentDays, product.minRentDays);
+        const startMin = product.courierAvailable ? product.minRentDays : Math.max(product.minRentDays, POST_MIN_DAYS);
+        const len = Math.max(initialDays ?? startMin, startMin);
         const free = firstFreeRange(data.today, len, data.booked);
         if (free) {
           setStartDate(free.start);
@@ -92,7 +107,7 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
         }
       })
       .catch(() => setError("Не вдалося завантажити календар"));
-  }, [product.id, product.minRentDays, initialDays]);
+  }, [product.id, product.minRentDays, product.courierAvailable, initialDays]);
 
   const lastBookable = today ? addDays(today, MAX_AHEAD_DAYS) : null;
   const daysCount = startDate && endDate ? daysInclusive(startDate, endDate) : 0;
@@ -107,14 +122,14 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
         },
         Math.max(daysCount, 1),
         deliveryMethod,
-        isPlus
+        { care, itemValue: product.itemValue, isPlus }
       ),
-    [product, daysCount, deliveryMethod, isPlus]
+    [product, daysCount, deliveryMethod, care, isPlus]
   );
 
-  // Бонуси реферальної програми покривають оренду й сервісний збір (не доставку)
+  // Бонуси реферальної програми покривають оренду й DBJU Care (не доставку)
   const bonusAvailable = stats?.bonusBalance ?? 0;
-  const bonusApplied = useBonus ? Math.min(bonusAvailable, prices.rentAmount + prices.serviceFee) : 0;
+  const bonusApplied = useBonus ? Math.min(bonusAvailable, prices.rentAmount - prices.plusDiscount + prices.careFee) : 0;
   const payable = prices.totalAmount - bonusApplied;
 
   // Сітка місяця (тиждень з понеділка)
@@ -140,7 +155,7 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
     if (!pickingEnd || !startDate || day < startDate) {
       // Перший клік — дата отримання. Одразу показуємо мінімальний термін (якщо вільний),
       // щоб було видно ціну, але чекаємо другого кліку — дати повернення.
-      const minEnd = addDays(day, product.minRentDays - 1);
+      const minEnd = addDays(day, minDays - 1);
       const minFits = rangeIsFree(day, minEnd, booked) && (!lastBookable || minEnd <= lastBookable);
       setStartDate(day);
       setEndDate(minFits ? minEnd : null);
@@ -157,8 +172,8 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
       setError(`Максимальний термін оренди — ${MAX_DAYS} днів`);
       return;
     }
-    if (len < product.minRentDays) {
-      setError(`Мінімальний термін оренди — ${product.minRentDays} дн.`);
+    if (len < minDays) {
+      setError(`Мінімальний термін оренди — ${minDays} дн.${deliveryMethod === "POST" ? " (поштою)" : ""}`);
       return;
     }
     setEndDate(day);
@@ -174,8 +189,16 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
       setError("Оберіть дати отримання та повернення");
       return;
     }
-    if (deliveryMethod === "COURIER" && !courierAddress.trim()) {
-      setError("Вкажіть адресу доставки");
+    if (deliveryMethod === "COURIER" && courierAddress.trim().length < 5) {
+      setError(`Вкажіть адресу в м. ${COURIER_CITY}, куди кур'єр привезе річ`);
+      return;
+    }
+    if (deliveryMethod === "POST" && !safetyReady) {
+      setError("Для оренди поштою заповніть анкету безпеки й підпишіть Правила");
+      return;
+    }
+    if (daysCount < minDays) {
+      setError(`Мінімальний термін оренди — ${minDays} дн.${deliveryMethod === "POST" ? " (поштою)" : ""}`);
       return;
     }
     setIsPaying(true);
@@ -189,6 +212,7 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
           endDate,
           deliveryMethod,
           deliveryAddress: courierAddress,
+          care,
           useBonus: bonusApplied > 0,
         },
       });
@@ -211,9 +235,25 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
 
   const isOwnProduct = user?.id === product.ownerId;
 
-  const deliveryCards: { key: DeliveryMethod; icon: React.ReactNode; sub: string }[] = [
-    { key: "PICKUP", icon: <UserIcon size={20} />, sub: `${product.location} · точну адресу побачите після бронювання` },
-    { key: "COURIER", icon: <ScooterIcon size={20} />, sub: "До дверей за 2 год" },
+  const deliveryCards: { key: "COURIER" | "POST"; icon: React.ReactNode; title: string; sub: string; price: string }[] = [
+    ...(product.courierAvailable
+      ? [{
+          key: "COURIER" as const,
+          icon: <ScooterIcon size={20} />,
+          title: "Кур'єр DBJU по Києву",
+          sub: "Забере у власника, огляне й почистить (DBJU Check), привезе вам і забере назад",
+          price: `${COURIER_FEE} ₴`,
+        }]
+      : []),
+    ...(product.shippable
+      ? [{
+          key: "POST" as const,
+          icon: <ShieldCheckIcon size={20} />,
+          title: "«Безпечна угода» поштою",
+          sub: `По всій Україні, від ${POST_MIN_DAYS} днів · пересилку в обидва боки оплачуєте перевізнику`,
+          price: "за тарифом",
+        }]
+      : []),
   ];
 
   return (
@@ -333,71 +373,88 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
                   );
                 })}
               </div>
-              {(booked.length > 0 || product.minRentDays > 1) && (
+              {(booked.length > 0 || minDays > 1) && (
                 <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "8px" }}>
                   {booked.length > 0 && <span style={{ color: "#DC2626" }}>Закреслені дні — зайняті. </span>}
-                  {product.minRentDays > 1 && <span>Мінімальний термін: {product.minRentDays} дн.</span>}
+                  {minDays > 1 && <span>Мінімальний термін: {minDays} дн.</span>}
                 </div>
               )}
             </div>
 
-            {/* Delivery Method ("Як отримати") */}
+            {/* Доставка */}
             <div>
               <h4 style={{ fontSize: "16px", fontWeight: "900", marginBottom: "12px" }}>
-                Як отримати
+                Доставка
               </h4>
               <div className="dbju-delivery-options">
-                {deliveryCards.map((c) => {
-                  const cost = DELIVERY_OPTIONS[c.key].cost;
-                  return (
-                    <div
-                      key={c.key}
-                      className={`dbju-delivery-card ${deliveryMethod === c.key ? "active" : ""}`}
-                      onClick={() => setDeliveryMethod(c.key)}
-                    >
-                      <div className="dbju-delivery-left">
-                        <div className="dbju-radio-circle">
-                          {deliveryMethod === c.key && <div className="dbju-radio-dot" />}
-                        </div>
-                        {c.icon}
-                        <div>
-                          <div className="dbju-delivery-title">{DELIVERY_OPTIONS[c.key].title}</div>
-                          <div className="dbju-delivery-sub">{c.sub}</div>
-                        </div>
+                {deliveryCards.map((c) => (
+                  <div
+                    key={c.key}
+                    className={`dbju-delivery-card ${deliveryMethod === c.key ? "active" : ""}`}
+                    onClick={() => {
+                      setDeliveryMethod(c.key);
+                      setError(null);
+                    }}
+                  >
+                    <div className="dbju-delivery-left">
+                      <div className="dbju-radio-circle">
+                        {deliveryMethod === c.key && <div className="dbju-radio-dot" />}
                       </div>
-                      <div className="dbju-delivery-price">{cost} ₴</div>
+                      {c.icon}
+                      <div>
+                        <div className="dbju-delivery-title">{c.title}</div>
+                        <div className="dbju-delivery-sub">{c.sub}</div>
+                      </div>
                     </div>
-                  );
-                })}
+                    <div className="dbju-delivery-price">{c.price}</div>
+                  </div>
+                ))}
               </div>
               {deliveryMethod === "COURIER" && (
                 <input
                   type="text"
                   value={courierAddress}
                   onChange={(e) => setCourierAddress(e.target.value)}
-                  placeholder="Адреса доставки: вулиця, будинок, квартира"
-                  maxLength={255}
+                  placeholder={`Адреса в м. ${COURIER_CITY}: вулиця, будинок, квартира`}
+                  maxLength={200}
                   className="dbju-form-input"
                   style={{ marginTop: "10px", width: "100%" }}
                 />
               )}
+              {deliveryMethod === "POST" && user && safety && (
+                safetyReady ? (
+                  <div className="dbju-settings-hint" style={{ marginTop: "10px" }}>
+                    Посилку надішлемо на: <strong>{safety.profile!.carrier}, {safety.profile!.city}, {safety.profile!.branch}</strong>.
+                    Змінити — в <Link href="/profile/safety">анкеті безпеки</Link>.
+                  </div>
+                ) : (
+                  <div className="dbju-demo-note" style={{ marginTop: "10px" }}>
+                    Щоб орендувати поштою, один раз заповніть анкету безпеки й підпишіть Правила безпечної угоди через Дія.Підпис.{" "}
+                    <Link href="/profile/safety" style={{ fontWeight: 800 }}>Заповнити анкету →</Link>
+                  </div>
+                )
+              )}
+              {deliveryMethod === "POST" && minDays > product.minRentDays && (
+                <div className="dbju-settings-hint" style={{ marginTop: "6px" }}>Мінімальний строк оренди поштою — {POST_MIN_DAYS} днів.</div>
+              )}
             </div>
 
-            {/* DBJU Захист — включено в кожну оренду (страховий фонд з комісії платформи) */}
-            <div className="dbju-protection-card">
+            {/* DBJU Care — окрема опція, ціна залежить від вартості речі */}
+            <label className={`dbju-protection-card ${care ? "active" : ""}`} style={{ cursor: "pointer" }}>
               <div className="dbju-protection-left">
                 <ShieldCheckIcon size={24} color="var(--brand-green)" />
                 <div>
                   <div style={{ fontSize: "15px", fontWeight: "800" }}>
-                    DBJU Захист включено
+                    DBJU Care · {quote({ pricePerDay: 0 }, 1, deliveryMethod, { care: true, itemValue: product.itemValue }).careFee} ₴
                   </div>
                   <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                    Пошкодження покривається із застави, а понад неї — зі страхового фонду DBJU
+                    Захист від випадкових пошкоджень до {product.itemValue.toLocaleString("uk-UA")} ₴ — збиток не утримується із застави.
+                    Ціна за вартістю речі: {CARE_TIERS.map((t, i) => (i === CARE_TIERS.length - 1 ? `понад 10 тис. — ${t.fee} ₴` : `до ${t.upTo / 1000} тис. — ${t.fee} ₴`)).join(", ")}.
                   </div>
                 </div>
               </div>
-              <CheckIcon size={20} color="var(--brand-green)" />
-            </div>
+              <input type="checkbox" checked={care} onChange={(e) => setCare(e.target.checked)} style={{ width: 20, height: 20, accentColor: "var(--brand-green)" }} />
+            </label>
 
             {/* Receipt Cost Breakdown */}
             <div className="dbju-receipt">
@@ -405,20 +462,27 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
                 <span>Оренда, {Math.max(daysCount, 1)} {pluralDays(Math.max(daysCount, 1))}</span>
                 <span>{prices.rentAmount} ₴</span>
               </div>
-              <div className="dbju-receipt-row">
-                <span>Сервісний збір ({Math.round(SERVICE_FEE_RATE * 100)}%) · гарантія безпечної угоди</span>
-                {isPlus ? (
-                  <span style={{ color: "var(--brand-green)" }}>
-                    <s style={{ color: "var(--text-muted)", marginRight: "6px" }}>{prices.plusSaving} ₴</s>0 ₴ з DBJU+
-                  </span>
-                ) : (
-                  <span>{prices.serviceFee} ₴</span>
-                )}
-              </div>
-              {deliveryMethod === "COURIER" && (
+              {prices.plusDiscount > 0 && (
+                <div className="dbju-receipt-row" style={{ color: "var(--brand-green)" }}>
+                  <span>Знижка DBJU+</span>
+                  <span>−{prices.plusDiscount} ₴</span>
+                </div>
+              )}
+              {deliveryMethod === "COURIER" ? (
                 <div className="dbju-receipt-row">
-                  <span>{DELIVERY_OPTIONS.COURIER.title}</span>
+                  <span>Доставка й повернення кур&apos;єром DBJU</span>
                   <span>{prices.deliveryCost} ₴</span>
+                </div>
+              ) : (
+                <div className="dbju-receipt-row">
+                  <span>Пересилка в обидва боки</span>
+                  <span>оплачуєте на пошті</span>
+                </div>
+              )}
+              {care && (
+                <div className="dbju-receipt-row">
+                  <span>DBJU Care</span>
+                  <span>{prices.careFee} ₴</span>
                 </div>
               )}
 
@@ -452,7 +516,7 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
               className="dbju-btn-primary"
               style={{ width: "100%", padding: "16px", fontSize: "17px", borderRadius: "var(--radius-lg)" }}
               onClick={handlePay}
-              disabled={isPaying || !today}
+              disabled={isPaying || !today || deliveryCards.length === 0 || (deliveryMethod === "POST" && Boolean(user) && !safetyReady)}
             >
               {!user
                 ? "Увійти, щоб забронювати"

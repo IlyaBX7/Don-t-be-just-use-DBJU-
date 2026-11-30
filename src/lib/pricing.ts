@@ -1,36 +1,57 @@
-// Фінансова модель DBJU (див. «Фінансова модель стартапу DBJU», розділи 2–5).
+// Тарифи DBJU за бізнес-планом (розділ 4.1 «Цінова стратегія», Додаток В).
 // Використовується і в браузері (показ ціни), і на сервері (фактичні суми), тому без серверних імпортів.
 //
-//   Власник встановлює ціну оренди (GMV).
-//   Орендар платить:   оренда + сервісний збір 5% (+ кур'єр, якщо обрав)
-//   Власник отримує:   оренда − комісія 15%
-//   Дохід DBJU:        5% + 15% = 20% від оренди
+//   Київ — кур'єр DBJU з оглядом DBJU Check:
+//     орендар платить:  оренда + доставка й повернення 200 ₴ (+ DBJU Care, якщо обрав)
+//     власник отримує:  70% від оренди (комісія DBJU — 30%)
+//   Уся Україна — «Безпечна угода» поштою:
+//     орендар платить:  оренда (+ DBJU Care); пересилку в обидва боки оплачує перевізнику сам
+//     власник отримує:  85% від оренди (комісія DBJU — 15%); мінімальний строк — 5 днів
 //   Застава лише блокується на картці і не входить у розрахунок.
 
-export type DeliveryMethod = "PICKUP" | "COURIER";
+export type DeliveryMethod = "PICKUP" | "COURIER" | "POST";
 
-// --- Комісії (розділ 2) ---
-export const SERVICE_FEE_RATE = 0.05; // сервісний збір з орендаря
-export const OWNER_COMMISSION_RATE = 0.15; // комісія з власника
-export const PLATFORM_RATE = SERVICE_FEE_RATE + OWNER_COMMISSION_RATE; // 20%
+// --- Комісія з власника ---
+export const COURIER_COMMISSION_RATE = 0.3; // Київ, кур'єр DBJU
+export const POST_COMMISSION_RATE = 0.15; // «Безпечна угода» поштою
+export const commissionRate = (method: DeliveryMethod) => (method === "POST" ? POST_COMMISSION_RATE : COURIER_COMMISSION_RATE);
 
-// --- Змінні витрати платформи на замовлення (розділ 3) ---
-export const ACQUIRING_RATE = 0.025; // еквайринг, від суми, яку сплачує орендар
-export const INSURANCE_FUND_RATE = 0.03; // відрахування до страхового фонду, від вартості оренди
-export const SUPPORT_COST_PER_ORDER = 10; // підтримка клієнтів, грн у середньому
-export const SINGLE_TAX_RATE = 0.05; // єдиний податок ФОП 3 групи, від доходу платформи
+// --- Доставка ---
+export const COURIER_CITY = "Київ"; // у 1-й рік кур'єри DBJU працюють лише в Києві
+export const COURIER_FEE = 200; // кур'єр забирає річ у власника, привозить орендарю і повертає назад
+export const POST_MIN_DAYS = 5; // мінімальний строк оренди поштою
+export const POST_CARRIERS = ["Нова пошта", "Укрпошта", "Meest"] as const;
 
-// --- Постійні витрати (розділ 4), грн/міс ---
-export const FIXED_COSTS_MONTHLY = 180_000;
-
-// --- Доставка: окрема послуга, без комісії платформи ---
 export const DELIVERY_OPTIONS: Record<DeliveryMethod, { title: string; cost: number }> = {
-  PICKUP: { title: "Самовивіз", cost: 0 },
-  COURIER: { title: "Кур'єр", cost: 120 },
+  COURIER: { title: "Кур'єр DBJU (доставка й повернення)", cost: COURIER_FEE },
+  POST: { title: "«Безпечна угода» поштою", cost: 0 },
+  PICKUP: { title: "Самовивіз", cost: 0 }, // лише для старих бронювань
 };
 
-// --- DBJU+: орендар не сплачує сервісний збір (платформа відмовляється від своїх 5%) ---
+export const isCourierCity = (city: string | null | undefined) => city === COURIER_CITY;
+
+// --- DBJU Care: необов'язковий захист від випадкових пошкоджень, ціна залежить від вартості речі ---
+export const CARE_TIERS = [
+  { upTo: 3_000, fee: 50 },
+  { upTo: 10_000, fee: 100 },
+  { upTo: Infinity, fee: 150 },
+] as const;
+export function careFee(itemValue: number): number {
+  return CARE_TIERS.find((t) => itemValue <= t.upTo)!.fee;
+}
+
+// --- DBJU+: підписка з 2-го року (безкоштовна доставка, −15% на оренду). Поки вимкнена. ---
+export const PLUS_ENABLED = false;
 export const PLUS_PRICE = 99;
+export const PLUS_DISCOUNT_RATE = 0.15;
+
+// --- Змінні витрати на замовлення (фінансовий план, 5.3–5.5) ---
+export const ACQUIRING_RATE = 0.025; // еквайринг, від суми, яку сплачує орендар
+export const SINGLE_TAX_RATE = 0.05; // єдиний податок ФОП 3 групи, від доходу платформи
+export const COURIER_TRIP_COST = 110; // пальне й знос авто кур'єра на одне замовлення (61,6 тис. / 560 доставок)
+export const CLEANING_COST_PER_ORDER = 10; // засоби для чистки, чохол
+// --- Постійні витрати, грн/міс (точка беззбитковості, 7.4) ---
+export const FIXED_COSTS_MONTHLY = 74_200;
 
 export interface PriceInput {
   pricePerDay: number;
@@ -48,72 +69,76 @@ export function rentCost(p: PriceInput, days: number): number {
   return p.pricePerDay * days;
 }
 
-// Розподіл грошей за орендою (таблиця 2.1)
+// Розподіл оренди між власником і DBJU
 export interface Split {
-  rentAmount: number; // вартість оренди (GMV), встановлена власником
-  serviceFee: number; // + сервісний збір орендаря (5%, з DBJU+ — 0)
-  ownerCommission: number; // − комісія з власника (15%)
+  rentAmount: number; // вартість оренди, встановлена власником
+  serviceFee: number; // сервісний збір орендаря — у поточній моделі 0
+  ownerCommission: number; // комісія DBJU з власника (30% або 15%)
   ownerPayout: number; // отримує власник
-  platformRevenue: number; // дохід DBJU
 }
 
-export function splitRent(rentAmount: number, isPlus: boolean): Split {
-  const serviceFee = isPlus ? 0 : pct(rentAmount, SERVICE_FEE_RATE);
-  const ownerCommission = pct(rentAmount, OWNER_COMMISSION_RATE);
-  return {
-    rentAmount,
-    serviceFee,
-    ownerCommission,
-    ownerPayout: rentAmount - ownerCommission,
-    platformRevenue: serviceFee + ownerCommission,
-  };
+export function splitRent(rentAmount: number, method: DeliveryMethod): Split {
+  const ownerCommission = pct(rentAmount, commissionRate(method));
+  return { rentAmount, serviceFee: 0, ownerCommission, ownerPayout: rentAmount - ownerCommission };
+}
+
+export interface QuoteOptions {
+  care?: boolean; // DBJU Care
+  itemValue?: number; // оцінна вартість речі (для ціни DBJU Care)
+  isPlus?: boolean;
 }
 
 export interface Quote extends Split {
   deliveryCost: number;
-  totalAmount: number; // сплачує орендар: оренда + сервісний збір + доставка
-  plusSaving: number; // скільки орендар зекономив завдяки DBJU+
+  careFee: number;
+  plusDiscount: number; // знижка DBJU+ (−15% від оренди; власник отримує свою частку повністю)
+  platformRevenue: number; // дохід DBJU: комісія + доставка + DBJU Care − знижка
+  totalAmount: number; // сплачує орендар на сайті
 }
 
-export function quote(p: PriceInput, days: number, delivery: DeliveryMethod, isPlus: boolean): Quote {
+export function quote(p: PriceInput, days: number, method: DeliveryMethod, opts: QuoteOptions = {}): Quote {
   const rentAmount = rentCost(p, days);
-  const split = splitRent(rentAmount, isPlus);
-  const deliveryCost = DELIVERY_OPTIONS[delivery].cost;
+  const split = splitRent(rentAmount, method);
+  const plus = PLUS_ENABLED && Boolean(opts.isPlus);
+  const deliveryCost = plus ? 0 : DELIVERY_OPTIONS[method].cost;
+  const care = opts.care ? careFee(opts.itemValue ?? 0) : 0;
+  const plusDiscount = plus ? pct(rentAmount, PLUS_DISCOUNT_RATE) : 0;
   return {
     ...split,
     deliveryCost,
-    totalAmount: rentAmount + split.serviceFee + deliveryCost,
-    plusSaving: isPlus ? pct(rentAmount, SERVICE_FEE_RATE) : 0,
+    careFee: care,
+    plusDiscount,
+    platformRevenue: split.ownerCommission + deliveryCost + care - plusDiscount,
+    totalAmount: rentAmount + deliveryCost + care - plusDiscount,
   };
 }
 
-// Юніт-економіка одного замовлення (таблиця 3.1).
-// paidByRenter — сума, з якої береться еквайринг (оренда + збір + доставка).
+// Юніт-економіка одного замовлення
 export interface UnitEconomics {
   revenue: number;
   acquiring: number;
-  insurance: number;
-  support: number;
+  courier: number;
+  cleaning: number;
   tax: number;
   margin: number;
 }
 
-export function unitEconomics(rentAmount: number, platformRevenue: number, paidByRenter: number): UnitEconomics {
+export function unitEconomics(platformRevenue: number, paidByRenter: number, method: DeliveryMethod): UnitEconomics {
   const acquiring = pct(paidByRenter, ACQUIRING_RATE);
-  const insurance = pct(rentAmount, INSURANCE_FUND_RATE);
-  const support = SUPPORT_COST_PER_ORDER;
+  const courier = method === "COURIER" ? COURIER_TRIP_COST : 0;
+  const cleaning = method === "COURIER" ? CLEANING_COST_PER_ORDER : 0;
   const tax = pct(platformRevenue, SINGLE_TAX_RATE);
   return {
     revenue: platformRevenue,
     acquiring,
-    insurance,
-    support,
+    courier,
+    cleaning,
     tax,
-    margin: platformRevenue - acquiring - insurance - support - tax,
+    margin: platformRevenue - acquiring - courier - cleaning - tax,
   };
 }
 
-// Точка беззбитковості: постійні витрати / маржинальний дохід з замовлення (розділ 5)
+// Точка беззбитковості: постійні витрати / маржинальний дохід з замовлення
 export function breakEvenOrders(fixedCosts: number, marginPerOrder: number): number | null {
   return marginPerOrder > 0 ? Math.ceil(fixedCosts / marginPerOrder) : null;
 }

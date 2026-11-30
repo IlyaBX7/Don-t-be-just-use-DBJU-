@@ -74,7 +74,7 @@ export default function ReferralsPage() {
                 <h3 className="dbju-promo-title">Діліться DBJU — отримуйте бонуси</h3>
                 <p className="dbju-promo-desc">
                   Коли друг зареєструється за вашим посиланням і завершить першу оренду, ви обоє отримаєте по {data.bonusPerFriend} ₴ бонусів.
-                  Ними можна оплатити оренду й сервісний збір — власник при цьому отримує свою суму повністю.
+                  Ними можна оплатити оренду й DBJU Care — власник при цьому отримує свою суму повністю.
                 </p>
                 <div className="dbju-referral-link">
                   <code>{link}</code>
