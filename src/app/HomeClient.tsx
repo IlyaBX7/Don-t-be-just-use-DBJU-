@@ -94,7 +94,7 @@ export default function HomeClient({ initialCategory, initialQuery }: HomeProps)
                 <div className="dbju-trust-icon-box">
                   <ShieldCheckIcon size={20} />
                 </div>
-                <span>Кожна оренда під захистом DBJU (до 20 000 ₴)</span>
+                <span>Застава + DBJU Care — захист до оцінної вартості речі</span>
               </div>
 
               <div className="dbju-trust-item">

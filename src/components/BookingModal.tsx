@@ -448,7 +448,7 @@ export const BookingModal = ({ product, onClose, initialDays }: BookingModalProp
                     DBJU Care · {quote({ pricePerDay: 0 }, 1, deliveryMethod, { care: true, itemValue: product.itemValue }).careFee} ₴
                   </div>
                   <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                    Захист від випадкових пошкоджень до {product.itemValue.toLocaleString("uk-UA")} ₴ — збиток не утримується із застави.
+                    Захист від випадкових пошкоджень до оцінної вартості речі ({product.itemValue.toLocaleString("uk-UA")} ₴) — збиток не утримується із застави.
                     Ціна за вартістю речі: {CARE_TIERS.map((t, i) => (i === CARE_TIERS.length - 1 ? `понад 10 тис. — ${t.fee} ₴` : `до ${t.upTo / 1000} тис. — ${t.fee} ₴`)).join(", ")}.
                   </div>
                 </div>

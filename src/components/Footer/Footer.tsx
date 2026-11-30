@@ -27,7 +27,7 @@ export const Footer = () => {
             </div>
             <div className="dbju-diia-badge" style={{ background: "#EEF2F6", color: "#334155" }}>
               <ShieldCheckIcon size={12} />
-              <span>Захист до 20 000 ₴</span>
+              <span>Захист DBJU Care</span>
             </div>
           </div>
         </div>

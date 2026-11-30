@@ -172,7 +172,7 @@ export default function ProductDetailPage() {
                 {product.shippable && (
                   <li>📦 «Безпечна угода» поштою по Україні — від {POST_MIN_DAYS} днів, пересилку оплачує орендар</li>
                 )}
-                <li>🛡️ DBJU Care — {careFee(product.itemValue)} ₴: захист від випадкових пошкоджень до {product.itemValue.toLocaleString("uk-UA")} ₴</li>
+                <li>🛡️ DBJU Care — {careFee(product.itemValue)} ₴: захист від випадкових пошкоджень до оцінної вартості речі ({product.itemValue.toLocaleString("uk-UA")} ₴)</li>
               </ul>
             </div>
 
@@ -284,6 +284,16 @@ export default function ProductDetailPage() {
                 <ShieldCheckIcon size={20} color="var(--brand-green)" style={{ flexShrink: 0 }} />
                 <span>
                   Застава {product.depositAmount} ₴ — лише тимчасово блокується на вашій картці
+                </span>
+              </div>
+              <div className="dbju-safeguard-row">
+                <ShieldCheckIcon size={20} color="var(--brand-green)" style={{ flexShrink: 0 }} />
+                <span>
+                  Оцінна вартість речі — {product.itemValue.toLocaleString("uk-UA")} ₴
+                  {product.marketBuyPrice && product.marketBuyPrice > product.itemValue
+                    ? ` (річ уже була у використанні, нова коштує ≈ ${product.marketBuyPrice.toLocaleString("uk-UA")} ₴)`
+                    : ""}
+                  . Від неї рахуються DBJU Care ({careFee(product.itemValue)} ₴, покриття до {product.itemValue.toLocaleString("uk-UA")} ₴) і оголошена цінність посилки.
                 </span>
               </div>
 
