@@ -10,7 +10,7 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
 
 export const metadata: Metadata = {
   ...(siteUrl ? { metadataBase: new URL(siteUrl) } : {}),
-  title: "DBJU — Don't Buy, Just Use | Оренда речей між людьми",
+  title: "DBJU",
   description: "Орендуй потрібні речі на день, тиждень чи місяць — і заробляй на тих, що лежать удома без діла.",
 };
 
